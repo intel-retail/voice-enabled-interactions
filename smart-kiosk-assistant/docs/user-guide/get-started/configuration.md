@@ -463,12 +463,19 @@ curl -F "file=@knowledge-base-samples/RangerBurgers-QSR-menu.md" \
   http://localhost:8020/api/v1/context/file
 ```
 
-Known limitations of the Ranger Burgers menu:
+Each menu sets its currency symbol in two files, and the two must match:
 
-- Prices in the menu data and on screen are USD. Some spoken lines are
-  generated in code and still say "rupees", for example the confirmed order
-  total and the item list in a menu-guard reply. A follow-up change makes the
-  currency configurable.
+- `ordering/products.yaml`, `currency_symbol`: kiosk-core puts it in front of
+  the prices it writes itself, such as an upsell offer.
+- `rag-service/reply_templates.yaml`, `currency_symbol`: rag-service puts it in
+  front of every other price and total it speaks.
+
+QuickBite uses `₹` and Ranger Burgers uses `$`. A menu without the key uses `₹`.
+The speech normalizer reads `₹169` as "one hundred sixty nine rupees" and
+`$12.50` as "twelve fifty".
+
+Known limitation of the Ranger Burgers menu:
+
 - Each product in `products.yaml` has an `aliases` list, such as
   "medium soda" for `Fountain Drink, Medium`. kiosk-core does not read aliases
   yet, so an order must use a name close to the menu name. A follow-up change

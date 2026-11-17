@@ -26,6 +26,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
+from kiosk_core import config as kiosk_config
 from kiosk_core.config import DEFAULT_LIST_PRODUCTS_SUMMARY, UPSELL_MAX_SUGGESTIONS
 
 logger = logging.getLogger(__name__)
@@ -132,8 +133,13 @@ async def _attach_upsell(order_result: dict[str, Any]) -> dict[str, Any]:
             prod = item.get("product", {})
             name = prod.get("name", "")
             price = prod.get("price")
-            price_int = int(price) if price is not None and float(price).is_integer() else price
-            item["display"] = f"{name} (₹{price_int})" if name else ""
+            if price is None:
+                price_txt = ""
+            elif float(price).is_integer():
+                price_txt = str(int(price))
+            else:
+                price_txt = f"{float(price):.2f}"
+            item["display"] = f"{name} ({kiosk_config.CURRENCY_SYMBOL}{price_txt})" if name else ""
             formatted.append(item)
         order_result["upsell_suggestions"] = formatted
         logger.info(
