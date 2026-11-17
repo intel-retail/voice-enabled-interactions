@@ -3,8 +3,9 @@
 # KIOSK_MENU_DIR=./configs/menus/ranger-burgers (see docs/user-guide/get-started/configuration.md).
 # Source: knowledge-base-samples/RangerBurgers-QSR-menu.md
 # Format: product_id, name, category, price (USD), is_veg, is_bestseller, aliases
-# aliases lists common spoken names. kiosk-core does not read them yet; they
-# are kept for a follow-up that resolves them.
+# aliases lists common spoken names. kiosk-core resolves a reference that
+# equals an alias exactly (articles and plural "s" ignored). An alias must
+# belong to one product; a shared alias is treated as ambiguous.
 # Categories: burgers, chicken, nuggets, sides, breakfast, desserts, beverages, kids, meals
 
 restaurant_name: "Ranger Burgers"
