@@ -21,6 +21,8 @@ models:
     # Model id. Permitted values:
     #   SpeechT5: microsoft/speecht5_tts
     #   Qwen:     Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+    #   Phonon:   phonon (or any name containing "phonon" — matched by
+    #             components/tts/phonon/phonon_tts.py::matches_model_name)
     #   Kokoro:   kokoro (or any name containing "kokoro" — matched by
     #             components/tts/kokoro/kokoro_tts.py::matches_model_name)
     #
@@ -31,15 +33,23 @@ models:
     # is MIT-licensed (package) / Apache-2.0 (model weights), same choice
     # the lab made over Piper (GPL) and MeloTTS (broken packaging).
     #
-    # If reverting: name=microsoft/speecht5_tts, runtime=openvino,
+    # Switched from Kokoro-82M to Phonon 31M (ptts, Rust, CPU, q8). Measured
+    # inside this service on an internal Panther Lake test system: one
+    # sentence per request takes about a third of Kokoro's time, and the
+    # voice won a paired listening test. ptts is MIT or Apache-2.0, the model
+    # and voices are Apache-2.0, and it needs no espeak-ng (GPL) phonemizer.
+    # To go back to Kokoro: name=kokoro, runtime=kokoro, default_speaker=af_heart.
+    #
+    # If reverting to SpeechT5: name=microsoft/speecht5_tts, runtime=openvino,
     # device=CPU, dtype=int8, model_variant=custom_voice,
     # default_speaker=Ryan.
-    name: kokoro
-    # Inference runtime backend. Permitted values: openvino | pytorch | kokoro
-    runtime: kokoro
+    name: phonon
+    # Inference runtime backend. Permitted values: openvino | pytorch | kokoro | phonon
+    runtime: phonon
     # Inference device. Permitted values: CPU | GPU
     #   SpeechT5: CPU or GPU
     #   Qwen:     CPU or GPU
+    #   Phonon:   CPU only (ptts; components/tts/phonon/phonon_tts.py)
     #   Kokoro:   CPU only (kokoro-onnx CPU execution provider; not wired
     #             for GPU/NPU in components/tts/kokoro/kokoro_tts.py)
     #
@@ -68,6 +78,11 @@ models:
     #             (CMU Arctic ids bdl/jmk/rms/clb/slt/ksp/awb are accepted as aliases)
     #   Qwen custom_voice example: Ryan
     #   Qwen voice_design: speaker can be omitted
+    #   Phonon: Zoey, or any US/UK English voice in the gradium/phonon-voices
+    #           catalog (Delia, Easton, Everly, Hadley, Harper, Juniper, Micah,
+    #           Miles, Preston, Russell, Trevor; Alfie, Bryony, Edwin, ...).
+    #           Only the configured voice is downloaded; a request for any
+    #           other voice falls back to it.
     #   Kokoro: af_heart | af_alloy | af_aoede | af_bella | af_jessica |
     #           af_kore | af_nicole | af_nova | af_river | af_sarah | af_sky |
     #           am_adam | am_echo | am_eric | am_fenrir | am_liam |
@@ -84,7 +99,9 @@ models:
     # measured ~3.8 dB louder and ~13% faster to synthesize than the
     # previous implicit voice ("Elena"/slt), which sounded feeble over
     # kiosk speakers.
-    default_speaker: af_heart
+    # Zoey (US female) is the kiosk default for Phonon, chosen in a paired
+    # listening test against Kokoro af_heart.
+    default_speaker: Zoey
     # Default language. Permitted values: English (the service currently supports English only)
     default_language: English
     models_base_path: models           # directory for downloaded/exported model assets

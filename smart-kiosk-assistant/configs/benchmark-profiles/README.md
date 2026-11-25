@@ -47,7 +47,7 @@ changed.** The production defaults cannot satisfy that:
 | Stage | Production default | Problem for a device matrix |
 |---|---|---|
 | ASR | `distil-whisper/distil-small.en` | **Corrupts on NPU** — output goes stale/frozen, repeating the first call's text regardless of new input (confirmed twice independently). It physically cannot run the NPU leg. |
-| TTS | Kokoro (`runtime: kokoro`) | **CPU-only.** kokoro-onnx uses the CPU execution provider and is not wired for GPU/NPU. It cannot run the GPU or NPU legs. |
+| TTS | Phonon (`runtime: phonon`) | **CPU-only.** ptts runs on the CPU, as does the Kokoro alternative (kokoro-onnx CPU execution provider). Neither can run the GPU or NPU legs. |
 
 So the matrix pins the two engines that *do* run everywhere:
 
@@ -74,6 +74,7 @@ time, so `make validate-profile` checks it up front.
 
 | Engine | `TTS_MODEL` | `TTS_RUNTIME` | Devices | `TTS_SPEAKER` | `TTS_MODEL_VARIANT` |
 |---|---|---|---|---|---|
+| Phonon | `phonon` | `phonon` | CPU only | `Zoey` (and 24 other US/UK English voices) | `custom_voice` (unused) |
 | Kokoro | `kokoro` | `kokoro` | CPU only | `af_heart` (and 27 others) | `custom_voice` (unused) |
 | SpeechT5 | `microsoft/speecht5_tts` | `openvino` | CPU, GPU, NPU | `Ryan`, `Miles`, `Aaron`, `Nora`, `Elena`, `Kabir`, `Angus` | `default` |
 | Qwen | `Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice` | `openvino` | CPU, GPU | `Ryan` | `custom_voice` \| `voice_design` |
@@ -138,7 +139,7 @@ make benchmark PROFILE=asr-npu_tts-cpu V2V_RUNS=3 QUEUE=true
 | `ASR_PREVIEW_DEVICE` | `$ASR_DEVICE` | Streaming/partial pool, separate from the final-commit pool |
 | `ASR_MODEL` | `distil-small.en` | Any HF id or `whisper-{tiny,base,small,medium,large}` |
 | `DIARIZATION_DEVICE` | `CPU` | CPU only |
-| `TTS_MODEL` / `TTS_RUNTIME` | `kokoro` / `kokoro` | Must be a valid pair |
+| `TTS_MODEL` / `TTS_RUNTIME` | `phonon` / `phonon` | Must be a valid pair |
 | `TTS_DEVICE` | `CPU` | Engine-dependent |
 | `TTS_DTYPE` | `int8` | `int8` \| `fp16` \| `fp32`; **fp16 required on GPU** |
 | `TTS_SPEAKER` | `af_heart` | Engine-dependent vocabulary |

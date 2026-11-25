@@ -332,7 +332,7 @@ off):
 | `ovms-llm` | 8000 (REST), 9001 (gRPC) | Serves Qwen3-4B via OpenAI-compatible API |
 | `metrics-collector` | 9000 | Hardware utilization metrics |
 | `audio-analyzer` | 8010 | Whisper ASR + speaker diarization |
-| `text-to-speech` | 8011 | Kokoro TTS synthesis |
+| `text-to-speech` | 8011 | Phonon TTS synthesis (Kokoro selectable) |
 | `rag-service` | 8020 | RAG pipeline + ordering agent |
 | `kiosk-core` | 8012 | Session API + product ordering |
 | `kiosk-ui` | 7860 | Voice kiosk React UI (operator view) |
