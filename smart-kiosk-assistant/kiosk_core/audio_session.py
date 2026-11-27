@@ -1449,9 +1449,14 @@ class BaseAudioSession:
                         # Low-latency mode has no intermediate commit, so the
                         # committed_text_since() path below never runs. A
                         # preview sent after the last speech frame is just as
-                        # final: trust it without the stability window.
+                        # final: trust it without the stability window. Only
+                        # after the adaptive-pause flush, the same gate as the
+                        # commit path: a routine preview that lands in the short
+                        # gap between list items ("a Double Chicken Tower, ...
+                        # and a Cold Coffee") is not the end of the turn.
                         if (
-                            _analyzer_low_latency_requested()
+                            _adaptive_flushed
+                            and _analyzer_low_latency_requested()
                             and self.realtime_client.low_latency_active()
                             and self.realtime_client.preview_text_since(self._t_last_speech_frame)
                         ):
