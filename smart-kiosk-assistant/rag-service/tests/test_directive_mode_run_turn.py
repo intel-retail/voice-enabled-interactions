@@ -560,9 +560,9 @@ def test_three_separate_act_blocks_are_all_executed(monkeypatch):
 
 
 def test_multi_item_turn_falls_back_when_an_item_is_rejected(monkeypatch):
-    # place_order receives every item at once; if the catalogue can't take one
-    # of them, nothing is committed and the whole turn goes to the tool path
-    # rather than adding half the order.
+    # place_order receives every item at once; if the catalogue resolves none
+    # of them, nothing is committed and the whole turn goes to the tool path.
+    # (A partial add is committed: see test_partial_add_is_committed below.)
     monkeypatch.setattr(
         directive_mode,
         "stream_completion",
@@ -694,3 +694,56 @@ def test_single_item_turn_is_never_filtered(monkeypatch):
 
     assert result is not None
     assert [a["name"] for a in execute.await_args.args[0]] == ["Classic Chicken Burger"]
+
+
+# ── _execute: partial adds (kiosk-core adds what it can resolve) ─────────────
+_PARTIAL = {
+    "order_id": 7101,
+    "total": 198.0,
+    "items": [],
+    "just_added": ["Garlic Bread (4 pcs)", "Cold Coffee (300 ml)"],
+    "unavailable_items": ["Margarita Pizza (Regular)"],
+    "unavailable_message": "'Margarita Pizza (Regular)' is not on the menu. Do not invent them...",
+    "available_products": [{"product_id": "PIZZA-VEG-001", "name": "Margherita Pizza (Regular)", "price": 179.0}],
+}
+
+
+def _adds(*names):
+    return [{"verb": directive_mode._ADD, "name": n, "quantity": 1} for n in names]
+
+
+def test_partial_add_is_committed_and_kept(monkeypatch):
+    # The resolved items are already in the cart, so the turn must not fall
+    # back (the tool path would add them a second time).
+    monkeypatch.setattr(directive_mode, "call_tool", AsyncMock(return_value=dict(_PARTIAL)))
+    monkeypatch.setattr(directive_mode, "unwrap", lambda r: r)
+    payload, called, committed = asyncio.run(directive_mode._execute(
+        _adds("Margarita Pizza (Regular)", "Garlic Bread (4 pcs)", "Cold Coffee (300 ml)"), "user-1"))
+    assert payload is not None
+    assert committed == ["place_order"]
+
+
+def test_partial_add_that_needs_a_choice_does_not_fall_back(monkeypatch):
+    partial = dict(_PARTIAL, needs_choice=True)
+    monkeypatch.setattr(directive_mode, "call_tool", AsyncMock(return_value=partial))
+    monkeypatch.setattr(directive_mode, "unwrap", lambda r: r)
+    payload, _, committed = asyncio.run(directive_mode._execute(_adds("Garlic Bread", "Pizza"), "user-1"))
+    assert payload is None
+    assert committed == ["place_order"]
+
+
+def test_nothing_added_still_falls_back(monkeypatch):
+    rejected = {"unavailable_items": ["Mystery Milkshake"], "unavailable_message": "x", "just_added": []}
+    monkeypatch.setattr(directive_mode, "call_tool", AsyncMock(return_value=rejected))
+    monkeypatch.setattr(directive_mode, "unwrap", lambda r: r)
+    payload, _, committed = asyncio.run(directive_mode._execute(_adds("Mystery Milkshake"), "user-1"))
+    assert payload is None
+    assert committed == []
+
+
+def test_facts_tail_names_the_missing_item_and_offers_the_closest():
+    tail = directive_mode._facts_tail(dict(_PARTIAL, upsell_suggestions=[{"display": "Pepsi (330 ml) (59)"}]))
+    assert "Sorry, we don't have Margarita Pizza (Regular)." in tail
+    assert "198" in tail
+    assert tail.endswith("Would you like the Margherita Pizza (Regular) instead?")
+    assert "Pepsi" not in tail
