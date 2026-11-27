@@ -141,23 +141,28 @@ class TestSpeakRemoval:
 class TestSpeakCatalogue:
     """Catalogue reads are the largest deterministic win — see speak_catalogue."""
 
-    def test_browsed_category_lists_every_row_with_price(self):
+    def test_browsed_category_is_one_short_line_without_prices(self):
+        # Changed Nov 27th, 2026: the screen shows the category, so the kiosk
+        # names one favorite and reads no prices (same line as the category
+        # fast path).
         payload = [
             {"product_id": "B1", "name": "Aloo Tikki Burger", "category": "burgers", "price": 119.0},
-            {"product_id": "B2", "name": "Classic Chicken Burger", "category": "burgers", "price": 169.0},
+            {"product_id": "B2", "name": "Classic Chicken Burger", "category": "burgers", "price": 169.0,
+             "is_bestseller": True},
             {"product_id": "B3", "name": "Paneer Tikka Burger", "category": "burgers", "price": 159.0},
         ]
         sentence = rt.speak("list_products", _envelope(payload), "I would like to explore burgers.")
-        assert sentence is not None
-        # Every row must survive verbatim — omitting one is the failure the
-        # system prompt calls out explicitly as WRONG.
-        for name, price in (("Aloo Tikki Burger", "119"),
-                            ("Classic Chicken Burger", "169"),
-                            ("Paneer Tikka Burger", "159")):
-            assert name in sentence
-            assert f"₹{price}" in sentence
-        assert "119.00" not in sentence  # TTS would say "point zero zero"
-        assert sentence.endswith("Which one would you like to try?")
+        assert sentence == ("We have a few burgers. A favorite is the Classic Chicken Burger. "
+                            "They're on the screen now.")
+        assert "₹" not in sentence
+
+    def test_rows_from_several_categories_still_list_names(self):
+        payload = [
+            {"product_id": "B1", "name": "Aloo Tikki Burger", "category": "burgers", "price": 119.0},
+            {"product_id": "S1", "name": "Onion Rings", "category": "sides", "price": 109.0},
+        ]
+        sentence = rt.speak("list_products", _envelope(payload), "I would like to explore.")
+        assert "Aloo Tikki Burger" in sentence and "Onion Rings" in sentence
 
     def test_category_summary_is_spoken_with_counts(self):
         payload = [

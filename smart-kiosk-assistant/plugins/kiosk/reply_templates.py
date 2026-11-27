@@ -157,6 +157,14 @@ def speak_catalogue(payload: Any) -> str | None:
         isinstance(e, dict) and e.get("name") and e.get("price") is not None
         for e in payload
     ):
+        # One category browsed: one short line naming a favorite, and the
+        # screen shows the rest (same reply as the category fast path; see
+        # category_answer and ordering_agent, which sets show_category).
+        categories = {e.get("category") for e in payload}
+        if len(categories) == 1 and None not in categories:
+            from plugins.kiosk import category_answer
+
+            return category_answer.compose(categories.pop(), False, payload)
         currency = domain_config.get_currency_symbol()
         parts = [f"{e['name']} ({currency}{_money(e['price'])})" for e in payload]
         tpl = domain_config.get_reply_template("product_list")
