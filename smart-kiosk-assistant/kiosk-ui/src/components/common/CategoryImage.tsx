@@ -19,6 +19,12 @@ const CATEGORY_ICON_NAME: Record<string, string> = {
   sides: 'french-fries',
   beverages: 'cup-with-straw',
   desserts: 'shortcake',
+  // Ranger Burgers (configs/menus/ranger-burgers)
+  chicken: 'sandwich',
+  nuggets: 'poultry-leg',
+  meals: 'takeout-box',
+  breakfast: 'cooking',
+  kids: 'teddy-bear',
 };
 const DEFAULT_ICON_NAME = 'fork-and-knife-with-plate';
 
@@ -35,38 +41,61 @@ const DEFAULT_ICON_NAME = 'fork-and-knife-with-plate';
 // not copyrighted/branded artwork.
 // ---------------------------------------------------------------------------
 
-/** Exact icon for specific catalogue items where keyword matching alone would be ambiguous. */
+/** Exact icon for specific catalogue items, keyed by item name. Product ids repeat across
+ * menus (DESSERT-001 is a brownie on QuickBite and a shake on Ranger Burgers), names do not. */
 const PRODUCT_ICON_OVERRIDE: Record<string, string> = {
-  'BURGER-VEG-001': 'falafel', // Crispy Veg Patty Burger
-  'BURGER-VEG-002': 'cheese-wedge', // Paneer Tikka Burger
-  'BURGER-VEG-003': 'potato', // Aloo Tikki Burger
-  'BURGER-VEG-004': 'hamburger', // Double Stack Veg
-  'BURGER-NV-001': 'poultry-leg', // Classic Chicken Burger
-  'BURGER-NV-002': 'hot-pepper', // Spicy Chicken Crunch Burger
-  'BURGER-NV-003': 'meat-on-bone', // Double Chicken Tower
-  'WRAP-VEG-001': 'stuffed-flatbread', // Paneer Bhurji Kathi Roll
-  'WRAP-VEG-002': 'burrito', // Mixed Veg Fajita Wrap
-  'WRAP-NV-001': 'taco', // Chicken Tikka Kathi Roll
-  'WRAP-NV-002': 'sandwich', // Peri Peri Chicken Wrap
-  'PIZZA-VEG-001': 'pizza', // Margherita Pizza
-  'PIZZA-VEG-002': 'cheese-wedge', // Paneer Makhani Pizza
-  'PIZZA-NV-001': 'poultry-leg', // Chicken BBQ Pizza
-  'PIZZA-NV-002': 'meat-on-bone', // Pepperoni-Style Chicken Pizza
-  'SIDE-001': 'french-fries', // Classic French Fries
-  'SIDE-002': 'hot-pepper', // Peri Peri Fries
-  'SIDE-003': 'onion', // Onion Rings
-  'SIDE-004': 'garlic', // Garlic Bread
-  'DRINK-001': 'tumbler-glass', // Pepsi
-  'DRINK-002': 'cup-with-straw', // 7UP
-  'DRINK-003': 'mango', // Mango Lassi
-  'DRINK-004': 'hot-beverage', // Cold Coffee
-  'DRINK-005': 'lime', // Fresh Lime Soda
-  'DESSERT-001': 'chocolate-bar', // Chocolate Brownie
-  'DESSERT-002': 'ice-cream', // Vanilla Soft Serve
+  'Crispy Veg Patty Burger': 'falafel',
+  'Paneer Tikka Burger': 'cheese-wedge',
+  'Aloo Tikki Burger': 'potato',
+  'Double Stack Veg': 'hamburger',
+  'Classic Chicken Burger': 'poultry-leg',
+  'Spicy Chicken Crunch Burger': 'hot-pepper',
+  'Double Chicken Tower': 'meat-on-bone',
+  'Paneer Bhurji Kathi Roll': 'stuffed-flatbread',
+  'Mixed Veg Fajita Wrap': 'burrito',
+  'Chicken Tikka Kathi Roll': 'taco',
+  'Peri Peri Chicken Wrap': 'sandwich',
+  'Margherita Pizza': 'pizza',
+  'Paneer Makhani Pizza': 'cheese-wedge',
+  'Chicken BBQ Pizza': 'poultry-leg',
+  'Pepperoni-Style Chicken Pizza': 'meat-on-bone',
+  'Classic French Fries': 'french-fries',
+  'Peri Peri Fries': 'hot-pepper',
+  'Onion Rings': 'onion',
+  'Garlic Bread': 'garlic',
+  'Pepsi': 'tumbler-glass',
+  '7UP': 'cup-with-straw',
+  'Mango Lassi': 'mango',
+  'Cold Coffee': 'hot-beverage',
+  'Fresh Lime Soda': 'lime',
+  'Chocolate Brownie': 'chocolate-bar',
+  'Vanilla Soft Serve': 'ice-cream',
 };
 
 /** Keyword → icon, checked in order, for items not in the explicit override map above. */
 const NAME_KEYWORD_ICON: Array<[RegExp, string]> = [
+  // Ranger Burgers names first: they would otherwise hit the generic rules below
+  // ("Chocolate Shake" is a shake, not a chocolate bar).
+  [/kids meal/i, 'teddy-bear'],
+  [/nugget meal/i, 'takeout-box'],
+  [/strawberry/i, 'strawberry'],
+  [/banana/i, 'banana'],
+  [/shake/i, 'glass-of-milk'],
+  [/soft.?serve|cone/i, 'soft-ice-cream'],
+  [/sundae/i, 'shaved-ice'],
+  [/peach|cobbler/i, 'peach'],
+  [/apple/i, 'red-apple'],
+  [/pie\b/i, 'pie'],
+  [/pancake/i, 'pancakes'],
+  [/hash/i, 'potato'],
+  [/\begg\b/i, 'egg'],
+  [/biscuit|sunrise/i, 'cooking'],
+  [/bacon/i, 'bacon'],
+  [/fire|blaze|chile/i, 'fire'],
+  [/nugget/i, 'poultry-leg'],
+  [/salad/i, 'green-salad'],
+  [/iced tea/i, 'ice'],
+  [/fountain|water/i, 'cup-with-straw'],
   [/paneer/i, 'cheese-wedge'],
   [/(chicken|meat)/i, 'poultry-leg'],
   [/(spicy|peri peri|pepperoni)/i, 'hot-pepper'],
@@ -108,7 +137,7 @@ function stableHash(value: string): number {
 
 /** Resolves the icon name for one specific menu item, never the same shared per-category icon. */
 function resolveItemIconName(productId: string, name: string, category: string): string {
-  const override = PRODUCT_ICON_OVERRIDE[productId];
+  const override = PRODUCT_ICON_OVERRIDE[name] ?? PRODUCT_ICON_OVERRIDE[name.replace(/\s*\([^)]*\)\s*$/, '')];
   if (override) return override;
 
   const keywordMatch = NAME_KEYWORD_ICON.find(([pattern]) => pattern.test(name));
