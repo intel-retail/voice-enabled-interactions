@@ -93,6 +93,7 @@ const NAME_KEYWORD_ICON: Array<[RegExp, string]> = [
   [/bacon/i, 'bacon'],
   [/fire|blaze|chile/i, 'fire'],
   [/nugget/i, 'poultry-leg'],
+  [/burger|double/i, 'hamburger'],
   [/salad/i, 'green-salad'],
   [/iced tea/i, 'ice'],
   [/fountain|water/i, 'cup-with-straw'],
