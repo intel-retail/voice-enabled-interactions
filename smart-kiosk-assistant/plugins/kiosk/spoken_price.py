@@ -78,6 +78,14 @@ def strip_item_prices(text: str, utterance: str = "", currency: str | None = Non
         currency = domain_config.get_currency_symbol()
     if not currency or currency not in text:
         return text
+    # "Ranger Fries, Medium (1 x $2.49)" is a cart line: keep the count, drop
+    # the price. Removing only the amount left "(1 x)" (live session, Nov 27th).
+    cur = re.escape(currency)
+    text = re.sub(
+        r"\s*\(\s*(\d+)\s*[x\u00d7]\s*" + cur + r"\s?\d[\d,]*(?:\.\d+)?\s*\)",
+        lambda m: "" if m.group(1) == "1" else f", {m.group(1)} of them",
+        text,
+    )
 
     out: list[str] = []
     last = 0

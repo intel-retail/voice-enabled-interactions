@@ -33,12 +33,15 @@ C = "₹"
         ("The Margherita Pizza costs ₹179 and the Farmhouse is ₹229.",
          "The Margherita Pizza and the Farmhouse."),
         ("That'll be ₹377 altogether.", "That'll be ₹377 altogether."),
+        # Cart lines read back by the model keep the count, lose the price.
+        ("Items: Trailblazer Bacon Burger (1 x $6.49), Ranger Nuggets, 10 piece (2 x $4.49). Total: $21.24.",
+         "Items: Trailblazer Bacon Burger, Ranger Nuggets, 10 piece, 2 of them. Total: $21.24."),
         # Sizes and pack counts in names are not prices.
         ("I've added Pepsi (330 ml) and Garlic Bread (4 pcs).", "I've added Pepsi (330 ml) and Garlic Bread (4 pcs)."),
     ],
 )
 def test_item_prices_are_removed_and_the_total_kept(reply, expected):
-    assert spoken_price.strip_item_prices(reply, "I'd like a burger.", C) == expected
+    assert spoken_price.strip_item_prices(reply, "I'd like a burger.", "$" if "$" in reply else C) == expected
 
 
 @pytest.mark.parametrize(
