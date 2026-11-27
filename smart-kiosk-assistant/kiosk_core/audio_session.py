@@ -430,9 +430,23 @@ def _looks_complete(text: str, min_words: int) -> bool:
     words = _ENDPOINT_WORD_RE.sub("", raw.lower()).split()
     if len(words) < min_words:
         return False
+    # A question that opens with its own object ("what desserts do you
+    # have", "which pizzas do you have", "how many calories does it have")
+    # is finished when it ends on have/has: the wh-word already filled the
+    # slot that "have" leaves open in "do you have ...".
+    if words[-1] in _QUESTION_HAVE_TAILS and _opens_with_object_question(words):
+        return True
     # Whisper punctuates fragments with "?" and ".", so punctuation cannot
     # rescue a dangling word — judge on the final word itself.
     return words[-1] not in _INCOMPLETE_TAIL_WORDS
+
+
+_QUESTION_HAVE_TAILS = frozenset(("have", "has"))
+
+
+def _opens_with_object_question(words: list[str]) -> bool:
+    """True when the words open with "what", "which" or "how many"."""
+    return bool(words) and (words[0] in ("what", "which") or words[:2] == ["how", "many"])
 
 
 def _endpoint_stability_key(text: str) -> str:
