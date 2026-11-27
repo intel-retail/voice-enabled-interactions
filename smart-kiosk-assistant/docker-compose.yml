@@ -962,7 +962,7 @@ services:
       # confirm your order just now". At 0.2 that drops to ~10%. See
       # config.py for the full measurement table and the ~650ms
       # voice-to-voice p50 cost.
-      KIOSK_CORE_ENDPOINT_STABLE_SECONDS:  ${KIOSK_CORE_ENDPOINT_STABLE_SECONDS:-0.2}
+      KIOSK_CORE_ENDPOINT_STABLE_SECONDS:  ${KIOSK_CORE_ENDPOINT_STABLE_SECONDS:-0.3}
       # Was previously never actually wired through from .env to the
       # container (only referenced in a comment above) — this compose file
       # uses an explicit environment: allowlist, not a blanket .env

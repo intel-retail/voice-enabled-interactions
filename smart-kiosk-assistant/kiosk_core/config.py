@@ -728,7 +728,14 @@ DEFAULT_ENDPOINT_MIN_WORDS = int(os.getenv("KIOSK_CORE_ENDPOINT_MIN_WORDS", "3")
 # which refuses to call a transcript finished when it ends on a word that
 # demands a continuation. The fixture benchmark reports early_commit_count so
 # this rate is tracked rather than assumed to be zero.
-DEFAULT_ENDPOINT_STABLE_SECONDS = float(os.getenv("KIOSK_CORE_ENDPOINT_STABLE_SECONDS", "0.2"))
+#
+# Raised to 0.3 (2026-11). With the analyzer's low-latency mode on, the preview
+# carries the whole sentence, so the stability check sees the full text sooner
+# and could end a turn in the ~400 ms gap between list items ("a Double
+# Chicken Tower, ... and a Cold Coffee"). On the 80-case paired set, 0.3 removed
+# that cut and kept the cut-off count equal to the low-latency-off baseline;
+# the order script p50 did not move and the menu script p50 rose by ~140 ms.
+DEFAULT_ENDPOINT_STABLE_SECONDS = float(os.getenv("KIOSK_CORE_ENDPOINT_STABLE_SECONDS", "0.3"))
 DEFAULT_MAX_SESSION_SECONDS = float(os.getenv("KIOSK_CORE_MAX_SESSION_SECONDS", "20.0"))
 DEFAULT_SILENCE_THRESHOLD = int(os.getenv("KIOSK_CORE_SILENCE_THRESHOLD", "900"))
 
