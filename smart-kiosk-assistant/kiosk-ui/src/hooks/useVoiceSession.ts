@@ -280,6 +280,10 @@ export function useVoiceSession({ deviceId, enabled, onTurnComplete }: UseVoiceS
   }, [stopPolling, teardownCapture, closeSocket]);
 
   // ── Single poll loop: drives partial transcript, response, TTS, completion ──
+  // Category the latest turn asked the screen to show (see pollLoop).
+  const [showCategory, setShowCategory] = useState<{ key: string; turn: string } | null>(null);
+  const shownCategoryRef = useRef<string | null>(null);
+
   const pollLoop = useCallback(async () => {
     const sid = sessionIdRef.current;
     if (!sid) return;
@@ -298,6 +302,13 @@ export function useVoiceSession({ deviceId, enabled, onTurnComplete }: UseVoiceS
 
     if (transcript) setPartialUser(transcript);
     if (response) setPartialAssistant(response);
+
+    // A category question: show that section of the menu, once per turn.
+    const category = snapshot.show_category ?? null;
+    if (category && shownCategoryRef.current !== `${sid}:${category}`) {
+      shownCategoryRef.current = `${sid}:${category}`;
+      setShowCategory({ key: category, turn: sid });
+    }
 
     // Enqueue any new TTS audio segments.
     const segs = snapshot.tts_audio_segments ?? [];
@@ -664,6 +675,7 @@ export function useVoiceSession({ deviceId, enabled, onTurnComplete }: UseVoiceS
 
   return {
     phase,
+    showCategory,
     messages,
     partialUser,
     partialAssistant,

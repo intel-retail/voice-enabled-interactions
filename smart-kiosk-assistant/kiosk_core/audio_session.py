@@ -619,6 +619,8 @@ class BaseAudioSession:
         self.error: str | None = None
         self.transcript_parts: list[str] = []
         self.response_parts: list[str] = []
+        # Menu category the screen should show for this turn (category questions).
+        self.show_category: str | None = None
         self.tts_audio_segments: list[dict[str, object]] = []
         self.tts_errors: list[str] = []
         # Segments can finish synthesis out of order when
@@ -1070,6 +1072,7 @@ class BaseAudioSession:
                 "transcript_parts": list(self.transcript_parts),
                 "response": response_text,
                 "response_parts": list(self.response_parts),
+                "show_category": self.show_category,
                 "tts_audio_segments": [dict(segment) for segment in self.tts_audio_segments],
                 "tts_errors": list(self.tts_errors),
             }
@@ -2079,6 +2082,9 @@ class BaseAudioSession:
                     _mcp_calls = token.get("_mcp_calls", 0)
                     _guard_ms = token.get("_guard_ms")
                     _template_ms = token.get("_template_ms")
+                    if token.get("_show_category"):
+                        with self._lock:
+                            self.show_category = str(token["_show_category"])
                     continue
 
                 with self._lock:
