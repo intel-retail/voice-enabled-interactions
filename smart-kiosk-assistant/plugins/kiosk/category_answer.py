@@ -32,12 +32,21 @@ _CATEGORY_WORDS: dict[str, str] = {
     "drinks": "beverages", "drink": "beverages", "beverages": "beverages",
     "sodas": "beverages", "soft drinks": "beverages", "cold drinks": "beverages",
     "desserts": "desserts", "dessert": "desserts", "sweets": "desserts",
+    # Ranger Burgers (configs/menus/ranger-burgers). A word whose category is
+    # not on the loaded menu falls through (see answer()).
+    "chicken sandwiches": "chicken", "chicken": "chicken", "sandwiches": "chicken",
+    "nuggets": "nuggets", "chicken nuggets": "nuggets",
+    "breakfast": "breakfast", "breakfast items": "breakfast",
+    "kids meals": "kids", "kids' meals": "kids", "kid's meals": "kids", "kids meal": "kids",
+    "meals": "meals", "combos": "meals", "combo meals": "meals", "value meals": "meals",
 }
 
 # Spoken names for each category, used in the reply.
 _SPOKEN = {
     "burgers": "burgers", "wraps": "wraps and rolls", "pizza": "pizzas",
     "sides": "sides", "beverages": "drinks", "desserts": "desserts",
+    "chicken": "chicken sandwiches", "nuggets": "nuggets", "breakfast": "breakfast items",
+    "kids": "kids meals", "meals": "meals",
 }
 
 _CAT = "(?P<cat>" + "|".join(sorted((re.escape(w) for w in _CATEGORY_WORDS), key=len, reverse=True)) + ")"
@@ -124,8 +133,10 @@ async def _catalogue() -> dict[str, list[dict[str, Any]]]:
 
 
 def _short_name(name: str) -> str:
-    """Drop the size or pack note: "Pepsi (330 ml)" -> "Pepsi"."""
-    return re.sub(r"\s*\([^)]*\)\s*$", "", name).strip()
+    """Drop the size or pack note: "Pepsi (330 ml)" -> "Pepsi", "Ranger Fries, Medium" -> "Ranger Fries"."""
+    name = re.sub(r"\s*\([^)]*\)\s*$", "", name)
+    name = re.sub(r",\s*(?:small|medium|large|regular|\d+\s*(?:piece|pc|pcs|oz|ml))\b.*$", "", name, flags=re.IGNORECASE)
+    return name.strip()
 
 
 def compose(category: str, veg_only: bool, products: list[dict[str, Any]]) -> str:
