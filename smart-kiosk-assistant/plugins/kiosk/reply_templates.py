@@ -427,6 +427,50 @@ def is_browse_intent(utterance: str) -> bool:
     return not _MUTATION_INTENT_RE.search(utterance or "")
 
 
+# A bare item list with no ordering verb: "A Classic Chicken Burger and French
+# fries, please", "Two Paneer Tikka Burgers and a Mango Lassi", "Double Chicken
+# Tower, onion rings and two Pepsis please". _MUTATION_INTENT_RE needs a verb,
+# so these went to the tool-calling path. On the 80-line paired set (internal
+# Panther Lake test system, Nov 27th, 2026) every two- and three-item order that
+# opened this way answered in 5.6 to 7.4 s; the same orders with "I'd like"
+# answered in about 0.6 s through directive mode.
+#
+# Used only to admit a turn to directive mode, never to change what
+# is_browse_intent reports (the lead-in merge and the read-tool templates rely
+# on that). A miss costs nothing new; a false positive costs one directive
+# generation with no <act>, then the usual fallback.
+_BARE_LEAD = r"(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+|double|single|large|regular|small|medium)"
+_BARE_ORDER_RE = re.compile(
+    r"^\s*(?:(?:u+m+|u+h+m*|e+r+m*|and|also|just|okay|ok|so)[\s,.…]+)*" + _BARE_LEAD + r"\b",
+    re.IGNORECASE,
+)
+_LIST_PLEASE_RE = re.compile(r"(?:,|\band\b).*\bplease[\s.!]*$", re.IGNORECASE)
+_QUESTION_LEAD_RE = re.compile(
+    r"^\s*(?:(?:u+m+|u+h+m*|so|okay|ok)[\s,.…]+)*"
+    r"(?:what|which|how|do|does|did|is|are|was|were|can|could|may|will|would|where|when|why|who|"
+    r"tell|show|any|have\s+you|got)\b",
+    re.IGNORECASE,
+)
+
+
+def is_bare_item_order(utterance: str) -> bool:
+    """Return True for an item list said without an ordering verb.
+
+    Args:
+        utterance: The customer's raw message for this turn.
+
+    Returns:
+        ``True`` for "A Classic Chicken Burger and French fries, please" or
+        "Two Pepsis and a brownie"; ``False`` for questions and for anything
+        that does not open with a quantity, an article or a size, unless it is
+        a list that ends in "please".
+    """
+    text = (utterance or "").strip()
+    if not text or "?" in text or _QUESTION_LEAD_RE.match(text):
+        return False
+    return bool(_BARE_ORDER_RE.match(text) or _LIST_PLEASE_RE.search(text))
+
+
 # Hesitation words a customer says while choosing ("um", "uh", "er").
 _FILLER = r"(?:u+m+|u+h+m*|e+r+m*|h+m+|well|so|okay|ok|and|also|like|maybe)"
 

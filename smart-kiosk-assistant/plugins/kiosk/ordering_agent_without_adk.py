@@ -201,7 +201,7 @@ class OrderingAgentWithoutADK:
                 return self._result(reply=spoken, llm_calls=0, template_ms=template["ms"], templated=True)
 
         # ── 2. Order-mutation intent — one LLM call, directive_mode as-is ──
-        if not reply_templates.is_browse_intent(message):
+        if not reply_templates.is_browse_intent(message) or reply_templates.is_bare_item_order(message):
             menu_block = await directive_mode.get_menu_block()
             if menu_block:
                 try:

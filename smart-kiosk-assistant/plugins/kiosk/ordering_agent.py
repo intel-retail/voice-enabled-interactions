@@ -2702,6 +2702,7 @@ class OrderingAgent:
             and not speculative
             and (
                 not reply_templates.is_browse_intent(message)
+                or reply_templates.is_bare_item_order(message)
                 or reply_templates.is_price_query_intent(message)
             )
         ):
