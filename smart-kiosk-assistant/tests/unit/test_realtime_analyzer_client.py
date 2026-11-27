@@ -541,3 +541,44 @@ class TestLowLatencyMessages:
         preview = json.loads(queue.items[-1])
         assert preview["trailing_silence_ms"] == pytest.approx(200.0)
         assert "full" not in preview
+
+
+class TestPreviewTextSince:
+    """preview_text_since() feeds the endpoint-completeness check in analyzer
+    low-latency mode, where no intermediate commit exists. Same rule as
+    committed_text_since(): only a preview SENT after the customer's last
+    speech frame counts, and anything else fails closed."""
+
+    def test_preview_sent_after_last_speech_is_returned(self, client, monkeypatch):
+        clock = _Clock(monkeypatch)
+        _attach_fake_socket(client)
+        clock.now = 10.0
+        last_speech = 10.0
+        clock.now = 10.2
+        client.preview()
+        clock.now = 10.4
+        client._apply_preview_event({"sequence": 1, "transcript": "Please add one Pepsi 330ML please."})
+        assert client.preview_text_since(last_speech) == "Please add one Pepsi 330ML please."
+
+    def test_preview_sent_before_last_speech_is_not_returned(self, client, monkeypatch):
+        clock = _Clock(monkeypatch)
+        _attach_fake_socket(client)
+        clock.now = 10.0
+        client.preview()
+        clock.now = 10.5  # landed after the last word, but was sent before it
+        client._apply_preview_event({"sequence": 1, "transcript": "Please add one"})
+        assert client.preview_text_since(10.3) == ""
+
+    def test_no_preview_and_no_reference_fail_closed(self, client):
+        assert client.preview_text_since(1.0) == ""
+        assert client.preview_text_since(None) == ""
+
+    def test_commit_clears_the_covering_preview(self, client, monkeypatch):
+        clock = _Clock(monkeypatch)
+        _attach_fake_socket(client)
+        clock.now = 10.2
+        client.preview()
+        client._apply_preview_event({"sequence": 1, "transcript": "One Pepsi please."})
+        client.commit()
+        client._apply_completed_event({"sequence": 1, "transcript": "One Pepsi please."})
+        assert client.preview_text_since(10.0) == ""

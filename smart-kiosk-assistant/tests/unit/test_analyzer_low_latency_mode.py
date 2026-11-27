@@ -37,6 +37,7 @@ class _FakeRealtimeClient:
         self.cached_text = cached_text
         self.commits: list[bool] = []
         self.frames: list[dict] = []
+        self.previews = 0
 
     def is_alive(self) -> bool:
         return True
@@ -49,6 +50,9 @@ class _FakeRealtimeClient:
 
     def commit(self, wait: bool = False, timeout: float = 0.0) -> None:
         self.commits.append(wait)
+
+    def preview(self) -> None:
+        self.previews += 1
 
 
 class _StrictFrameClient(_FakeRealtimeClient):
@@ -107,6 +111,9 @@ class TestIntermediateCommit:
         session._flush_chunk(_speech_chunk(), is_final=False)
 
         assert client.commits == []
+        # A fresh preview replaces the skipped commit, so the endpoint check
+        # gets text that covers the last word (preview_text_since).
+        assert client.previews == 1
         assert session.transcript_parts == []
         assert session._unconfirmed_speech_pending is True
         assert session._last_analyzer_segment_end == 0.0

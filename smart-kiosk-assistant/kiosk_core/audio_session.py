@@ -1446,6 +1446,16 @@ class BaseAudioSession:
                         _endpoint_candidate_transcript = (
                             f"{_endpoint_candidate_transcript} {_preview_text}".strip()
                         )
+                        # Low-latency mode has no intermediate commit, so the
+                        # committed_text_since() path below never runs. A
+                        # preview sent after the last speech frame is just as
+                        # final: trust it without the stability window.
+                        if (
+                            _analyzer_low_latency_requested()
+                            and self.realtime_client.low_latency_active()
+                            and self.realtime_client.preview_text_since(self._t_last_speech_frame)
+                        ):
+                            _committed_final = True
                     elif _adaptive_flushed:
                         _committed_text = self.realtime_client.committed_text_since(
                             self._t_last_speech_frame
@@ -3148,6 +3158,10 @@ class BaseAudioSession:
                         "[CHUNK] session=%s | low-latency mode: no intermediate commit",
                         self.session_id,
                     )
+                    # Ask for a fresh preview instead. Sent after this chunk's
+                    # frames, so it covers the customer's last word and the
+                    # endpoint check can trust it at once (preview_text_since).
+                    self.realtime_client.preview()
                     return
                 elif (
                     not _low_latency
