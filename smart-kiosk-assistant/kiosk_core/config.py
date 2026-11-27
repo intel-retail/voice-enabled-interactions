@@ -39,9 +39,10 @@ DEFAULT_ANALYZER_STREAMING_ENABLED = os.getenv(
 # build with the mode. The kiosk changes its commits only after the analyzer
 # confirms the mode, so an older analyzer keeps today's behaviour. Not
 # requested while KIOSK_CORE_DIARIZATION_ENABLED is true, because the
-# analyzer applies the mode only with diarization off. Default off.
+# analyzer applies the mode only with diarization off. Default on: the
+# pinned audio-analyzer (edge-ai-libraries 62468e8) has the mode.
 DEFAULT_ANALYZER_LOW_LATENCY_ENABLED = os.getenv(
-    "KIOSK_CORE_ANALYZER_LOW_LATENCY_ENABLED", "false"
+    "KIOSK_CORE_ANALYZER_LOW_LATENCY_ENABLED", "true"
 ).lower() not in ("false", "0", "no")
 
 # Hands-free browser sessions stream raw int16 PCM frames over a persistent
