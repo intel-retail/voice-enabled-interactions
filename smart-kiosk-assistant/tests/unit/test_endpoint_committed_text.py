@@ -149,12 +149,14 @@ class _FrameClock:
             yield frame
 
 
-def _run(session: BaseAudioSession, monkeypatch) -> None:
+def _run(session: BaseAudioSession, monkeypatch, low_latency: bool = False) -> None:
     # The stability window is longer than the whole silence timeout here, so
     # only the committed-text path can end the turn before the timeout.
     monkeypatch.setattr(config, "DEFAULT_ENDPOINT_COMPLETE_ENABLED", True)
-    # These tests cover the mode-off commit path.
-    monkeypatch.setattr(config, "DEFAULT_ANALYZER_LOW_LATENCY_ENABLED", False)
+    # These tests cover the mode-off commit path; the low-latency preview
+    # path is in test_endpoint_low_latency_preview.py.
+    monkeypatch.setattr(config, "DEFAULT_ANALYZER_LOW_LATENCY_ENABLED", low_latency)
+    monkeypatch.setattr(config, "DEFAULT_DIARIZATION_ENABLED", False)
     monkeypatch.setattr(config, "DEFAULT_ENDPOINT_SHORT_SECONDS", SHORT_SECONDS)
     monkeypatch.setattr(config, "DEFAULT_ENDPOINT_MIN_WORDS", 3)
     monkeypatch.setattr(config, "DEFAULT_ENDPOINT_STABLE_SECONDS", 5.0)
