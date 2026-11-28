@@ -808,6 +808,7 @@ _DECLINE_CLOSE_RE = re.compile(
     r"i'?m (?:good|done|fine|all set)|we'?re (?:good|done|all set)|"
     r"all (?:good|done|set)|that'?s (?:all|it|everything)|"
     r"that'?ll be all|that will be all|nothing (?:else|more)|"
+    r"that'?ll do(?: it)?|that will do(?: it)?|that does it|"
     r"no(?:thing)? (?:thanks|thank you)|i'?m ok(?:ay)?)"
     r"(?:[,.!\s]+(?:thank(?:s| you)|please))?"
     r"[\s,.!]*$"

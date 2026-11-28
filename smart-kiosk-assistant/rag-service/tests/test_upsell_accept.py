@@ -172,7 +172,8 @@ class TestDeclineOfOffer:
 
     @pytest.mark.parametrize(
         "message",
-        ["No thanks, that's all.", "That's it", "Nothing else", "I'm all done", "I'm all set", "No, check out"],
+        ["No thanks, that's all.", "That's it", "Nothing else", "I'm all done", "I'm all set", "No, check out",
+         "No, that'll do it."],
     )
     def test_done_words_close(self, message: str) -> None:
         assert upsell_accept.closes_order(message)
@@ -214,3 +215,9 @@ class TestDeclineOfOffer:
         _run(agent.chat(message="Nothing else, thanks.", session_id="session-1",
                         user_id="user-1", history=_history(offer)))
         confirm.assert_awaited_once()
+
+
+def test_thatll_do_it_is_a_whole_utterance_decline() -> None:
+    # Live session, Nov 27th, 2026: missed, so the LLM took 6 s to confirm.
+    assert ordering_agent._DECLINE_CLOSE_RE.match("No, that'll do it.")
+    assert ordering_agent._DECLINE_CLOSE_RE.match("That will do.")

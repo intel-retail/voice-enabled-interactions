@@ -96,7 +96,8 @@ def is_acceptance(message: str) -> bool:
 # Words that say the whole order is finished still close at once: "No thanks,
 # that's all."
 _DONE_RE = re.compile(
-    r"\bthat'?s\s+(?:all|it|everything)\b|\bthat(?:'?ll|\s+will)\s+be\s+all\b|"
+    r"\bthat'?s\s+(?:all|it|everything)\b|\bthat(?:'?ll|\s+will)\s+(?:be\s+all|do)\b|"
+    r"\bthat\s+does\s+it\b|"
     r"\bnothing\s+(?:else|more)\b|\b(?:i'?m|we'?re|all)\s+(?:all\s+)?(?:done|set)\b|"
     r"\b(?:check\s*out|confirm|place\s+(?:the\s+|my\s+)?order)\b",
     re.IGNORECASE,
