@@ -79,3 +79,32 @@ def offered_item(history: list[dict[str, str]] | None) -> str | None:
 def is_acceptance(message: str) -> bool:
     """Return True when the whole utterance accepts an offer and says nothing else."""
     return bool(message and _ACCEPT_RE.match(message) and _HAS_YES_RE.search(message))
+
+
+# ---------------------------------------------------------------------------
+# A decline of the offer is not "I'm done"
+# ---------------------------------------------------------------------------
+#
+# ``OrderingAgent.chat`` confirms the order on a whole-utterance decline
+# ("No, thank you."), which is right after "Would you like anything else?".
+# After "Would you also like Ranger Onion Rings?" the same words only turn down
+# the onion rings. Live session, Nov 27th, 2026: the customer said "No, thank
+# you." to the offer, the kiosk confirmed the order, and "It wasn't actually
+# done" then failed with no open order.
+#
+# A cashier says "No problem. Anything else?" and closes on the next "no".
+# Words that say the whole order is finished still close at once: "No thanks,
+# that's all."
+_DONE_RE = re.compile(
+    r"\bthat'?s\s+(?:all|it|everything)\b|\bthat(?:'?ll|\s+will)\s+be\s+all\b|"
+    r"\bnothing\s+(?:else|more)\b|\b(?:i'?m|we'?re|all)\s+(?:all\s+)?(?:done|set)\b|"
+    r"\b(?:check\s*out|confirm|place\s+(?:the\s+|my\s+)?order)\b",
+    re.IGNORECASE,
+)
+
+OFFER_DECLINED_REPLY = "No problem. Anything else?"
+
+
+def closes_order(message: str) -> bool:
+    """True when a decline also says the whole order is finished."""
+    return bool(_DONE_RE.search(message or ""))

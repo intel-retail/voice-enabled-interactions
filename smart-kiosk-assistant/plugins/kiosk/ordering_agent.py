@@ -2891,6 +2891,40 @@ class OrderingAgent:
         # normal path, so a bare "no thanks" with nothing pending never
         # accidentally places an order.
         cart_now = _cart_state_ctx.get()
+        # After "Would you also like <item>?" a plain "No, thank you." turns
+        # down that item only (see upsell_accept.closes_order). Ask once more
+        # instead of confirming; the next "no" closes the order.
+        if (
+            not speculative
+            and _DECLINE_CLOSE_RE.match(message)
+            and upsell_accept.offered_item(history)
+            and not upsell_accept.closes_order(message)
+            and cart_now is not None
+            and cart_now.known_items
+        ):
+            cart_now.pending_upsell = None
+            logger.info("[AGENT] Upsell declined, order left open | session=%s", session_id)
+            _dietary_ctx.reset(dietary_token)
+            _user_id_ctx.reset(user_id_token)
+            _utterance_ctx.reset(utterance_token)
+            _cart_state_ctx.reset(cart_state_token)
+            _speculative_ctx.reset(speculative_token)
+            _tool_call_log_ctx.reset(tool_call_log_token)
+            return {
+                "reply": upsell_accept.OFFER_DECLINED_REPLY,
+                "tool_calls": [],
+                "tool_call_detail": [],
+                "llm_ms": None,
+                "llm_ttft_ms": None,
+                "llm_calls": 0,
+                "retrieval_ms": None,
+                "mcp_ms": None,
+                "mcp_calls": 0,
+                "guard_ms": None,
+                "template_ms": 0.0,
+                "templated": True,
+                "streamed": "",
+            }
         if (
             not speculative
             and _DECLINE_CLOSE_RE.match(message)
