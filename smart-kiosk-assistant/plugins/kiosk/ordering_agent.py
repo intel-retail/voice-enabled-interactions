@@ -1418,6 +1418,37 @@ def _normalise_for_compare(text: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+def _merge_pre_spoken(result: dict[str, Any], pre_spoken: list[str]) -> dict[str, Any]:
+    """Account for sentences directive mode spoke before falling back.
+
+    Directive mode streams prose before its directive runs. When it then falls
+    back, those sentences have already reached TTS, but the tool-path result
+    reports only its own stream, so the caller speaks the whole reply after
+    them. Observed live: the model copied "What would you like to order?" from
+    history, then the tool-path reply ended with the same question and the
+    customer heard it twice. Sentences already heard are dropped from the
+    reply, and the reply and ``streamed`` are prefixed with what was spoken.
+    """
+    if not pre_spoken:
+        return result
+    spoken_text = " ".join(pre_spoken).strip()
+    heard = {_normalise_for_compare(s).lower() for s in pre_spoken}
+    reply = (result.get("reply") or "").strip()
+    kept = [
+        s for s in _SENTENCE_END_RE.split(reply)
+        if s.strip() and _normalise_for_compare(s).lower() not in heard
+    ]
+    rest = " ".join(kept)
+    streamed = result.get("streamed") or ""
+    if not (streamed and _normalise_for_compare(rest).startswith(
+        _normalise_for_compare(streamed)
+    )):
+        streamed = ""
+    result["reply"] = f"{spoken_text} {rest}".strip()
+    result["streamed"] = f"{spoken_text} {streamed}".strip()
+    return result
+
+
 class _SentenceGate:
     """Releases complete sentences early, but only when they are provably safe.
 
@@ -2640,6 +2671,14 @@ class OrderingAgent:
         # generation, and other questions/browse turns have nothing to gain
         # here. Never used for speculative drafts, which rely on dry_run
         # plumbing this path does not implement.
+        # Sentences directive mode spoke before falling back; every return
+        # below passes through _merge_pre_spoken so they are not spoken twice.
+        pre_spoken: list[str] = []
+
+        def _directive_on_sentence(sentence: str) -> None:
+            pre_spoken.append(sentence)
+            on_safe_sentence(sentence)
+
         if (
             directive_mode.DIRECTIVE_MODE
             and not speculative
@@ -2657,7 +2696,9 @@ class OrderingAgent:
                         history=history,
                         menu_block=menu_block,
                         base_instruction=_AGENT_INSTRUCTION,
-                        on_safe_sentence=on_safe_sentence,
+                        on_safe_sentence=(
+                            _directive_on_sentence if on_safe_sentence is not None else None
+                        ),
                     )
                     if result is not None:
                         _speculative_ctx.reset(speculative_token)
@@ -2801,7 +2842,7 @@ class OrderingAgent:
                 _cart_state_ctx.reset(cart_state_token)
                 _speculative_ctx.reset(speculative_token)
                 _tool_call_log_ctx.reset(tool_call_log_token)
-                return {
+                return _merge_pre_spoken({
                     "reply": spoken,
                     "tool_calls": [],
                     "tool_call_detail": [],
@@ -2815,7 +2856,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }
+                }, pre_spoken)
             # A requested fact was missing from the parsed data (e.g. pin
             # unavailable) — fall through to the normal pre-grounded path
             # below rather than speak an incomplete answer.
@@ -2857,7 +2898,7 @@ class OrderingAgent:
                 _cart_state_ctx.reset(cart_state_token)
                 _speculative_ctx.reset(speculative_token)
                 _tool_call_log_ctx.reset(tool_call_log_token)
-                return {
+                return _merge_pre_spoken({
                     "reply": spoken,
                     "tool_calls": ["confirm_active_order"],
                     "tool_call_detail": [],
@@ -2871,7 +2912,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }
+                }, pre_spoken)
             # Nothing to confirm (order already closed, or confirm failed) —
             # fall through to the normal path rather than speaking a guess.
 
@@ -3054,7 +3095,7 @@ class OrderingAgent:
                 session_id, latency_ms, exc, exc_info=True,
             )
             llm = llm_metrics.snapshot()
-            return {
+            return _merge_pre_spoken({
                 "reply": "Sorry, I encountered an error. Please try again.",
                 "tool_calls": [],
                 "tool_call_detail": _tool_call_log_ctx.get() or [],
@@ -3062,7 +3103,7 @@ class OrderingAgent:
                 "llm_ttft_ms": llm["ttft_ms"],
                 "llm_calls": llm["calls"],
                 "retrieval_ms": llm_metrics.retrieval_snapshot()["ms"],
-            }
+            }, pre_spoken)
 
         latency_ms = (time.perf_counter() - t_start) * 1000
         llm = llm_metrics.snapshot()
@@ -3219,7 +3260,7 @@ class OrderingAgent:
             )
             streamed = ""
 
-        return {
+        return _merge_pre_spoken({
             "reply": reply,
             "tool_calls": tool_calls,
             "tool_call_detail": _tool_call_log_ctx.get() or [],
@@ -3233,7 +3274,7 @@ class OrderingAgent:
             "template_ms": template["ms"],
             "templated": template["calls"] > 0,
             "streamed": streamed,
-        }
+        }, pre_spoken)
 
     async def _force_confirm(self, user_id: str, session_id: str) -> str:
         """Confirm the customer's open draft order deterministically.

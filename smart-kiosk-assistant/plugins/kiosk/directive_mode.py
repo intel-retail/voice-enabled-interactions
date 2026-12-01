@@ -604,7 +604,18 @@ _CONFIRM_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Spoken when some cart writes committed but a later one failed. The turn
+# A sentence that reports a failure or refusal ("Sorry, I couldn't confirm your
+# order just now."). Only a tool result can establish that, yet directive mode
+# streams prose before its <act> runs. Observed live: on a repeated "confirm my
+# order" the model copied the previous turn's refusal from history and spoke it
+# before any tool ran, then the turn fell back and the tool path spoke its own
+# refusal — the customer heard two. Held like a confirmation claim: released
+# once the action commits, dropped if the turn falls back.
+_FAILURE_CLAIM_RE = re.compile(
+    r"\b(?:sorry|apologi[sz]e|couldn'?t|could not|can'?t|cannot|unable|"
+    r"wasn'?t able|no open order|nothing (?:in|to) (?:your|confirm))\b",
+    re.IGNORECASE,
+)
 # cannot fall back (that would re-apply the committed writes) and cannot claim
 # success either, so it asks the customer to re-state rather than guessing.
 _PARTIAL_FAILURE_REPLY = (
@@ -817,6 +828,10 @@ async def run_turn(
         # (see _CONFIRM_CLAIM_RE). Released in turn order after the dispatch
         # task resolves, or dropped entirely if the confirm did not commit.
         "held_confirm": [],
+        # Failure/refusal sentences (see _FAILURE_CLAIM_RE), held the same way:
+        # released after the action commits, dropped on fallback so the tool
+        # path's own refusal is the only one spoken.
+        "held_failure": [],
         # Set once the model starts narrating prices; all further prose is
         # dropped in favour of the payload-derived tail.
         "prose_closed": False,
@@ -838,7 +853,9 @@ async def run_turn(
             # the model re-adding something already ordered. An unnamed item
             # new to the conversation is kept, because the customer may have
             # used an alias ("a kids combo").
-            spoken = " ".join(state["spoken"] + state["held_confirm"])
+            spoken = " ".join(
+                state["spoken"] + state["held_confirm"] + state["held_failure"]
+            )
             earlier = " ".join(t.get("content", "") for t in history or [])
             named = [
                 a for a in actions
@@ -855,6 +872,30 @@ async def run_turn(
             state["task"] = asyncio.create_task(_execute(actions, user_id))
         else:
             state["task"] = "unparseable"
+
+    def _hold_or_speak(sentence: str) -> None:
+        # A confirmation claim must not reach the speaker until the confirm
+        # tool has actually succeeded, and a failure claim must not reach it
+        # before any tool has run. Hold both; run_turn releases them after
+        # _execute() commits, or drops them if the turn falls back.
+        # Everything else streams immediately for latency.
+        if _CONFIRM_CLAIM_RE.search(sentence):
+            logger.info(
+                "[DIRECTIVE] holding confirmation claim until confirm commits: %r",
+                sentence[:60],
+            )
+            state["held_confirm"].append(sentence)
+            return
+        if _FAILURE_CLAIM_RE.search(sentence):
+            logger.info(
+                "[DIRECTIVE] holding failure claim until the action commits: %r",
+                sentence[:60],
+            )
+            state["held_failure"].append(sentence)
+            return
+        state["spoken"].append(sentence)
+        if on_safe_sentence is not None:
+            on_safe_sentence(sentence)
 
     def _emit_prose(prose: str) -> None:
         """Pull any newly-completed sentences out of ``prose`` and speak them."""
@@ -880,20 +921,7 @@ async def run_turn(
             sentence = scrub_directives(sentence)
             if not sentence:
                 continue
-            # A confirmation claim must not reach the speaker until the confirm
-            # tool has actually succeeded. Hold it; run_turn releases it after
-            # _execute() commits, or drops it if the confirm failed / the turn
-            # falls back. Everything else streams immediately for latency.
-            if _CONFIRM_CLAIM_RE.search(sentence):
-                logger.info(
-                    "[DIRECTIVE] holding confirmation claim until confirm commits: %r",
-                    sentence[:60],
-                )
-                state["held_confirm"].append(sentence)
-                continue
-            state["spoken"].append(sentence)
-            if on_safe_sentence is not None:
-                on_safe_sentence(sentence)
+            _hold_or_speak(sentence)
 
     def on_delta(_text: str) -> None:
         if state["first_delta_ms"] is None:
@@ -933,17 +961,7 @@ async def run_turn(
             if leftover and not state["prose_closed"] and not _FACTS_TAIL_RE.match(leftover):
                 leftover = scrub_directives(leftover)
                 if leftover:
-                    if _CONFIRM_CLAIM_RE.search(leftover):
-                        logger.info(
-                            "[DIRECTIVE] holding confirmation claim (leftover) until "
-                            "confirm commits: %r",
-                            leftover[:60],
-                        )
-                        state["held_confirm"].append(leftover)
-                    else:
-                        state["spoken"].append(leftover)
-                        if on_safe_sentence is not None:
-                            on_safe_sentence(leftover)
+                    _hold_or_speak(leftover)
             state["rest"] = ""
 
         if state["tag"] == _ACT_TAG and not state["tag_dispatched"] and close_tag in buf:
@@ -1071,6 +1089,22 @@ async def run_turn(
                 "commit (committed=%s)", len(state["held_confirm"]), committed,
             )
         state["held_confirm"] = []
+
+    # A held failure sentence on a committed turn ("Sorry, we're out of the
+    # shake, I've added a cola.") is genuine and released. It is dropped only
+    # if the confirm committed, where an apology would contradict the outcome.
+    if state["held_failure"]:
+        if "confirm_active_order" in committed:
+            logger.warning(
+                "[DIRECTIVE] dropping %d failure claim(s) — confirm committed",
+                len(state["held_failure"]),
+            )
+        else:
+            for sentence in state["held_failure"]:
+                state["spoken"].append(sentence)
+                if on_safe_sentence is not None:
+                    on_safe_sentence(sentence)
+        state["held_failure"] = []
 
     # The model spoke a price-free confirmation (a cart-change summary for
     # <act>, a short generic acknowledgement like "Let me check." for

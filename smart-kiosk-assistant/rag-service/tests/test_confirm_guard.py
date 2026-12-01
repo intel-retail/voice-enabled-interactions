@@ -127,6 +127,19 @@ def test_build_refusal_never_echoes_raw_tool_error() -> None:
 
     assert "12345" not in refusal
     assert "Order not found" not in refusal
+    assert "confirm my order" in refusal.lower()
+
+
+def test_build_refusal_on_empty_cart_does_not_ask_to_retry() -> None:
+    # Asking to "say confirm my order once more" on an empty cart loops forever.
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope({"error": "No open order to confirm."})
+    )
+
+    refusal = confirm_guard.build_refusal()
+
+    assert "confirm my order" not in refusal.lower()
+    assert "nothing in your order" in refusal.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -299,3 +312,37 @@ def test_sentence_gate_withholds_farewell_after_failed_confirm() -> None:
     gate.feed("Thank you for choosing QuickBite Express! ", ["confirm_active_order"])
 
     assert spoken == []
+
+
+# ---------------------------------------------------------------------------
+# _merge_pre_spoken — directive-mode sentences spoken before a fallback
+# ---------------------------------------------------------------------------
+
+
+def test_merge_pre_spoken_drops_repeated_sentence() -> None:
+    from plugins.kiosk.ordering_agent import _merge_pre_spoken
+
+    result = _merge_pre_spoken(
+        {
+            "reply": "There's nothing in your order to confirm yet. What would you like to order?",
+            "streamed": "",
+        },
+        ["What would you like to order?"],
+    )
+
+    assert result["reply"] == (
+        "What would you like to order? There's nothing in your order to confirm yet."
+    )
+    assert result["streamed"] == "What would you like to order?"
+
+
+def test_merge_pre_spoken_keeps_tool_path_stream() -> None:
+    from plugins.kiosk.ordering_agent import _merge_pre_spoken
+
+    result = _merge_pre_spoken(
+        {"reply": "Added a cola. Anything else?", "streamed": "Added a cola."},
+        ["Got it."],
+    )
+
+    assert result["reply"] == "Got it. Added a cola. Anything else?"
+    assert result["streamed"] == "Got it. Added a cola."

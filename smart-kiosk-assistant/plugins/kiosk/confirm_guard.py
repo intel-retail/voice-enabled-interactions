@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,11 +53,16 @@ class _TurnState:
             ``order_id``).
         error_message: The tool's own error string, if the last confirm
             attempt failed — used to compose an honest refusal.
+        no_open_order: True when the last confirm failed because there was
+            nothing to confirm (no draft order, or an empty one). Asking the
+            customer to "say confirm my order once more" would only loop, so
+            this selects a refusal that invites them to order instead.
     """
 
     attempted: bool = False
     succeeded: bool = False
     error_message: str = ""
+    no_open_order: bool = False
 
 
 _turn_state: contextvars.ContextVar[_TurnState | None] = contextvars.ContextVar(
@@ -117,6 +123,7 @@ def record_tool_result(tool_name: str, raw: Any) -> None:
 
     if not result.success:
         state.error_message = result.message
+        state.no_open_order = bool(_NO_OPEN_ORDER_RE.search(result.message or ""))
         logger.warning(
             "[CONFIRM-GUARD] %s failed | order_id=%s error=%s",
             tool_name, result.data.get("order_id"), result.message,
@@ -138,6 +145,17 @@ _REFUSAL_GENERIC_DEFAULT = (
     "once more, or ask a member of staff."
 )
 
+_REFUSAL_NO_OPEN_ORDER_DEFAULT = (
+    "There's nothing in your order to confirm yet. What would you like to order?"
+)
+
+# kiosk-core's confirm_active_order errors for a missing draft ("No open order
+# to confirm.") and for a draft with no items ("The cart is empty, so there is
+# nothing to confirm. ...").
+_NO_OPEN_ORDER_RE = re.compile(
+    r"no open order|cart is empty|nothing to confirm", re.IGNORECASE
+)
+
 
 def build_refusal(state: _TurnState | None = None) -> str:
     """Compose the spoken refusal for a confirmation that never happened.
@@ -149,6 +167,11 @@ def build_refusal(state: _TurnState | None = None) -> str:
         A short, markup-free sentence — never repeats the tool's raw error
         text, which is worded for the model, not the customer.
     """
+    state = state if state is not None else current_state()
+    if state.no_open_order:
+        return domain_config.get_guard_rule(
+            "confirm_guard", "refusal_no_open_order", _REFUSAL_NO_OPEN_ORDER_DEFAULT
+        ) or _REFUSAL_NO_OPEN_ORDER_DEFAULT
     return domain_config.get_guard_rule(
         "confirm_guard", "refusal_generic", _REFUSAL_GENERIC_DEFAULT
     ) or _REFUSAL_GENERIC_DEFAULT
