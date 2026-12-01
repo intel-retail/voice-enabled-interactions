@@ -661,6 +661,20 @@ _CONFIRM_CLAIM_RE = re.compile(
 # the cart is real, it simply has not been confirmed yet.
 _UNCONFIRMED_TAIL = "Would you like to confirm your order?"
 
+# An end-of-order farewell ("Thank you for choosing QuickBite Express! Have a
+# great day!"). It is only true once the order went through, so after a FAILED
+# confirm it implies a success that never happened. Observed live (GitHub
+# issue #169): confirm_active_order returned "No open order to confirm.", the
+# claim sentence was stripped, but the farewell survived and the refusal was
+# appended after it — "Thank you for choosing ...! Sorry, I couldn't confirm
+# your order".
+_FAREWELL_RE = re.compile(
+    r"\bthank(?:s| you)\b[^.!?]{0,40}?\b(?:choosing|ordering|your order|visiting|dining)\b"
+    r"|\bhave a (?:great|good|nice|wonderful|lovely) (?:day|meal|evening|night)\b"
+    r"|\benjoy your (?:meal|food|order)\b",
+    re.IGNORECASE,
+)
+
 
 def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, bool]:
     """Remove "your order is confirmed" claims that no confirm tool *actually
@@ -678,9 +692,13 @@ def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, b
     This checks ``confirm_guard``'s recorded *result* instead of the bare tool
     name, so a failed confirm attempt is treated the same as no attempt at all.
 
-    Only the offending sentences are dropped, not the whole reply: the item
-    names, prices, and upsell lines around them came from a real tool result and
-    are worth keeping.
+    When no confirm was attempted, only the offending sentences are dropped:
+    the item names, prices, and upsell lines around them came from a real tool
+    result and are worth keeping. When a confirm was attempted and *failed*,
+    a reply that claims success or signs off with a farewell is replaced
+    wholesale by the refusal — keeping "Thank you for choosing us! Have a
+    great day!" next to "Sorry, I couldn't confirm your order" contradicts
+    itself.
 
     Args:
         reply: The assistant's drafted reply.
@@ -691,31 +709,33 @@ def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, b
     Returns:
         ``(reply, changed)`` — the cleaned reply and whether anything was cut.
     """
-    if not reply or confirm_guard.current_state().succeeded:
-        return reply, False
-    if not _CONFIRM_CLAIM_RE.search(reply):
+    state = confirm_guard.current_state()
+    if not reply or state.succeeded:
         return reply, False
 
-    # A confirm was attempted this turn and failed (e.g. a hallucinated
-    # order_id) rather than never being attempted at all — say so honestly
-    # instead of the generic "would you like to confirm?" invitation, which
-    # reads as if the customer hasn't asked yet when they just did.
-    fallback = (
-        confirm_guard.build_refusal()
-        if confirm_guard.current_state().attempted
-        else _UNCONFIRMED_TAIL
-    )
+    if state.attempted:
+        # A confirm was attempted this turn and failed (a hallucinated
+        # order_id, or no open order at all). A success claim or a farewell
+        # anywhere in the reply makes it self-contradictory once the refusal
+        # is added, so speak only the refusal. A reply that already explains
+        # the failure honestly (neither pattern matches) is left alone.
+        if _CONFIRM_CLAIM_RE.search(reply) or _FAREWELL_RE.search(reply):
+            return confirm_guard.build_refusal(), True
+        return reply, False
+
+    if not _CONFIRM_CLAIM_RE.search(reply):
+        return reply, False
 
     sentences = [s.strip() for s in _SENTENCE_END_RE.split(reply) if s.strip()]
     kept = [s for s in sentences if not _CONFIRM_CLAIM_RE.search(s)]
     if not kept:
         # The entire reply was the false claim — there is nothing truthful left
         # to keep, so ask for confirmation instead of inventing content.
-        return fallback, True
+        return _UNCONFIRMED_TAIL, True
 
     cleaned = " ".join(kept)
     if "confirm" not in cleaned.lower():
-        cleaned = f"{cleaned} {fallback}"
+        cleaned = f"{cleaned} {_UNCONFIRMED_TAIL}"
     return cleaned, True
 
 
@@ -1497,6 +1517,16 @@ class _SentenceGate:
         #      alone reintroduces the exact bug _strip_false_confirmation now
         #      guards against post-hoc. See agentic/confirm_guard.py.
         if _CONFIRM_CLAIM_RE.search(sentence) and not confirm_guard.current_state().succeeded:
+            return False
+        # (c2b) After a FAILED confirm, _strip_false_confirmation replaces a
+        #       reply containing a farewell wholesale with the refusal, so a
+        #       farewell sentence must not reach TTS first.
+        _confirm_state = confirm_guard.current_state()
+        if (
+            _confirm_state.attempted
+            and not _confirm_state.succeeded
+            and _FAREWELL_RE.search(sentence)
+        ):
             return False
         # (c3) menu_guard.validate_reply() can still rewrite the reply whenever
         #      this turn had an off-menu/ambiguous rejection — either because
