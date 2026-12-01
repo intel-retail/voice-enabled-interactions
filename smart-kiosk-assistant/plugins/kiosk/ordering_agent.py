@@ -1418,7 +1418,11 @@ def _normalise_for_compare(text: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
-def _merge_pre_spoken(result: dict[str, Any], pre_spoken: list[str]) -> dict[str, Any]:
+def _merge_pre_spoken(
+    result: dict[str, Any],
+    pre_spoken: list[str],
+    forwarded: list[str] | None = None,
+) -> dict[str, Any]:
     """Account for sentences directive mode spoke before falling back.
 
     Directive mode streams prose before its directive runs. When it then falls
@@ -1428,6 +1432,10 @@ def _merge_pre_spoken(result: dict[str, Any], pre_spoken: list[str]) -> dict[str
     history, then the tool-path reply ended with the same question and the
     customer heard it twice. Sentences already heard are dropped from the
     reply, and the reply and ``streamed`` are prefixed with what was spoken.
+
+    ``forwarded`` is what the tool-path gate actually passed to TTS after
+    already-heard sentences were filtered out (see chat()). When given, it
+    replaces the gate's ``streamed``, which still includes the skipped ones.
     """
     if not pre_spoken:
         return result
@@ -1440,6 +1448,8 @@ def _merge_pre_spoken(result: dict[str, Any], pre_spoken: list[str]) -> dict[str
     ]
     rest = " ".join(kept)
     streamed = result.get("streamed") or ""
+    if streamed and forwarded is not None:
+        streamed = " ".join(forwarded)
     if not (streamed and _normalise_for_compare(rest).startswith(
         _normalise_for_compare(streamed)
     )):
@@ -1549,15 +1559,13 @@ class _SentenceGate:
         #      guards against post-hoc. See agentic/confirm_guard.py.
         if _CONFIRM_CLAIM_RE.search(sentence) and not confirm_guard.current_state().succeeded:
             return False
-        # (c2b) After a FAILED confirm, _strip_false_confirmation replaces a
-        #       reply containing a farewell wholesale with the refusal, so a
-        #       farewell sentence must not reach TTS first.
+        # (c2b) After a FAILED confirm, _strip_false_confirmation may replace
+        #       the whole reply with the refusal (a farewell or claim anywhere
+        #       in it is enough), which is only known once the reply is
+        #       complete. Hold every sentence, or an apology already spoken is
+        #       followed by the refusal.
         _confirm_state = confirm_guard.current_state()
-        if (
-            _confirm_state.attempted
-            and not _confirm_state.succeeded
-            and _FAREWELL_RE.search(sentence)
-        ):
+        if _confirm_state.attempted and not _confirm_state.succeeded:
             return False
         # (c3) menu_guard.validate_reply() can still rewrite the reply whenever
         #      this turn had an off-menu/ambiguous rejection — either because
@@ -2674,9 +2682,19 @@ class OrderingAgent:
         # Sentences directive mode spoke before falling back; every return
         # below passes through _merge_pre_spoken so they are not spoken twice.
         pre_spoken: list[str] = []
+        # What the tool-path gate passed on after dropping sentences that were
+        # already heard in pre_spoken.
+        forwarded: list[str] = []
 
         def _directive_on_sentence(sentence: str) -> None:
             pre_spoken.append(sentence)
+            on_safe_sentence(sentence)
+
+        def _tool_path_on_sentence(sentence: str) -> None:
+            heard = {_normalise_for_compare(s).lower() for s in pre_spoken}
+            if _normalise_for_compare(sentence).lower() in heard:
+                return
+            forwarded.append(sentence)
             on_safe_sentence(sentence)
 
         if (
@@ -2856,7 +2874,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }, pre_spoken)
+                }, pre_spoken, forwarded)
             # A requested fact was missing from the parsed data (e.g. pin
             # unavailable) — fall through to the normal pre-grounded path
             # below rather than speak an incomplete answer.
@@ -2912,7 +2930,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }, pre_spoken)
+                }, pre_spoken, forwarded)
             # Nothing to confirm (order already closed, or confirm failed) —
             # fall through to the normal path rather than speaking a guess.
 
@@ -2981,7 +2999,11 @@ class OrderingAgent:
 
         try:
             gate = (
-                _SentenceGate(message, on_safe_sentence, pregrounded=pregrounded)
+                _SentenceGate(
+                    message,
+                    _tool_path_on_sentence if pre_spoken else on_safe_sentence,
+                    pregrounded=pregrounded,
+                )
                 if (on_safe_sentence is not None and agent_cfg.STREAM_SENTENCES)
                 else None
             )
@@ -3103,7 +3125,7 @@ class OrderingAgent:
                 "llm_ttft_ms": llm["ttft_ms"],
                 "llm_calls": llm["calls"],
                 "retrieval_ms": llm_metrics.retrieval_snapshot()["ms"],
-            }, pre_spoken)
+            }, pre_spoken, forwarded)
 
         latency_ms = (time.perf_counter() - t_start) * 1000
         llm = llm_metrics.snapshot()
@@ -3274,7 +3296,7 @@ class OrderingAgent:
             "template_ms": template["ms"],
             "templated": template["calls"] > 0,
             "streamed": streamed,
-        }, pre_spoken)
+        }, pre_spoken, forwarded)
 
     async def _force_confirm(self, user_id: str, session_id: str) -> str:
         """Confirm the customer's open draft order deterministically.

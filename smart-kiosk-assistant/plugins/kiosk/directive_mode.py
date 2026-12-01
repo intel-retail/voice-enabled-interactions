@@ -604,6 +604,17 @@ _CONFIRM_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A closing farewell ("Thank you for choosing QuickBite Express! Have a great
+# day!") is only true once the order is confirmed, so it is held with the
+# confirmation claims. Kept in sync with ordering_agent._FAREWELL_RE (a copy,
+# for the same import-cycle reason as above).
+_FAREWELL_RE = re.compile(
+    r"\bthank(?:s| you)\b[^.!?]{0,40}?\b(?:choosing|ordering|your order|visiting|dining)\b"
+    r"|\bhave a (?:great|good|nice|wonderful|lovely) (?:day|meal|evening|night)\b"
+    r"|\benjoy your (?:meal|food|order)\b",
+    re.IGNORECASE,
+)
+
 # A sentence that reports a failure or refusal ("Sorry, I couldn't confirm your
 # order just now."). Only a tool result can establish that, yet directive mode
 # streams prose before its <act> runs. Observed live: on a repeated "confirm my
@@ -616,6 +627,16 @@ _FAILURE_CLAIM_RE = re.compile(
     r"wasn'?t able|no open order|nothing (?:in|to) (?:your|confirm))\b",
     re.IGNORECASE,
 )
+
+# The subset of failure claims that say the confirm itself failed. Only these
+# contradict a confirm that committed; an unrelated notice ("Sorry, we don't
+# have shakes.") stays true and is released.
+_CONFIRM_FAILURE_RE = re.compile(
+    r"\bconfirm|\bno open order|\bnothing (?:in|to) (?:your|confirm)|\bcart is empty",
+    re.IGNORECASE,
+)
+
+# Spoken when some cart writes committed but a later one failed. The turn
 # cannot fall back (that would re-apply the committed writes) and cannot claim
 # success either, so it asks the customer to re-state rather than guessing.
 _PARTIAL_FAILURE_REPLY = (
@@ -879,7 +900,7 @@ async def run_turn(
         # before any tool has run. Hold both; run_turn releases them after
         # _execute() commits, or drops them if the turn falls back.
         # Everything else streams immediately for latency.
-        if _CONFIRM_CLAIM_RE.search(sentence):
+        if _CONFIRM_CLAIM_RE.search(sentence) or _FAREWELL_RE.search(sentence):
             logger.info(
                 "[DIRECTIVE] holding confirmation claim until confirm commits: %r",
                 sentence[:60],
@@ -1091,20 +1112,20 @@ async def run_turn(
         state["held_confirm"] = []
 
     # A held failure sentence on a committed turn ("Sorry, we're out of the
-    # shake, I've added a cola.") is genuine and released. It is dropped only
-    # if the confirm committed, where an apology would contradict the outcome.
-    if state["held_failure"]:
-        if "confirm_active_order" in committed:
+    # shake, I've added a cola.") is genuine and released. Only a claim that
+    # the confirm failed is dropped, and only when the confirm committed.
+    confirm_committed = "confirm_active_order" in committed
+    for sentence in state["held_failure"]:
+        if confirm_committed and _CONFIRM_FAILURE_RE.search(sentence):
             logger.warning(
-                "[DIRECTIVE] dropping %d failure claim(s) — confirm committed",
-                len(state["held_failure"]),
+                "[DIRECTIVE] dropping confirm-failure claim — confirm committed: %r",
+                sentence[:60],
             )
-        else:
-            for sentence in state["held_failure"]:
-                state["spoken"].append(sentence)
-                if on_safe_sentence is not None:
-                    on_safe_sentence(sentence)
-        state["held_failure"] = []
+            continue
+        state["spoken"].append(sentence)
+        if on_safe_sentence is not None:
+            on_safe_sentence(sentence)
+    state["held_failure"] = []
 
     # The model spoke a price-free confirmation (a cart-change summary for
     # <act>, a short generic acknowledgement like "Let me check." for
