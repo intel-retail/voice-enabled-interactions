@@ -187,6 +187,71 @@ def test_confirm_invoked_but_failed_is_not_treated_as_confirm_tool_presence() ->
     assert "confirmed" not in cleaned.lower()
 
 
+def _no_open_order_payload() -> dict:
+    """Reproduce kiosk-core's confirm_active_order error on an empty cart."""
+    return {"error": "No open order to confirm."}
+
+
+def test_failed_confirm_replaces_whole_reply_including_farewell() -> None:
+    """GitHub issue #169: the farewell survived and the refusal was appended to it."""
+    from plugins.kiosk.ordering_agent import _strip_false_confirmation
+
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope(_no_open_order_payload())
+    )
+    reply = (
+        "Your order is confirmed. Thank you for choosing QuickBite Express! "
+        "Have a great day!"
+    )
+
+    cleaned, changed = _strip_false_confirmation(reply, ["confirm_active_order"])
+
+    assert changed is True
+    assert cleaned == confirm_guard.build_refusal()
+
+
+def test_failed_confirm_farewell_without_claim_is_replaced() -> None:
+    from plugins.kiosk.ordering_agent import _strip_false_confirmation
+
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope(_no_open_order_payload())
+    )
+
+    cleaned, changed = _strip_false_confirmation(
+        "Thank you for choosing QuickBite Express! Have a great day!",
+        ["confirm_active_order"],
+    )
+
+    assert changed is True
+    assert cleaned == confirm_guard.build_refusal()
+
+
+def test_failed_confirm_honest_reply_is_left_alone() -> None:
+    from plugins.kiosk.ordering_agent import _strip_false_confirmation
+
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope(_no_open_order_payload())
+    )
+    reply = "There's nothing in your order yet. What would you like to have?"
+
+    cleaned, changed = _strip_false_confirmation(reply, ["confirm_active_order"])
+
+    assert changed is False
+    assert cleaned == reply
+
+
+def test_no_confirm_attempt_strips_only_the_claim_sentence() -> None:
+    """Without a confirm attempt the truthful sentences around the claim are kept."""
+    from plugins.kiosk.ordering_agent import _strip_false_confirmation, _UNCONFIRMED_TAIL
+
+    reply = "Added one Pepsi. Your order is confirmed."
+
+    cleaned, changed = _strip_false_confirmation(reply, ["update_order"])
+
+    assert changed is True
+    assert cleaned == f"Added one Pepsi. {_UNCONFIRMED_TAIL}"
+
+
 # ---------------------------------------------------------------------------
 # Streaming gate integration
 # ---------------------------------------------------------------------------
@@ -219,3 +284,18 @@ def test_sentence_gate_releases_backed_confirmation_claim() -> None:
     gate.feed("Your order is confirmed! ", ["confirm_active_order"])
 
     assert spoken == ["Your order is confirmed!"]
+
+
+def test_sentence_gate_withholds_farewell_after_failed_confirm() -> None:
+    """chat() replaces such a reply with the refusal, so it must not be spoken early."""
+    from plugins.kiosk.ordering_agent import _SentenceGate
+
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope(_no_open_order_payload())
+    )
+    spoken: list[str] = []
+    gate = _SentenceGate("yes go ahead", spoken.append)
+
+    gate.feed("Thank you for choosing QuickBite Express! ", ["confirm_active_order"])
+
+    assert spoken == []
