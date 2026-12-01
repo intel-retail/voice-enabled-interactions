@@ -33,6 +33,7 @@
     "refusal_no_open_order": "You don't have an open order to cancel right now. Would you like to start one?"
   },
   "confirm_guard": {
-    "refusal_generic": "Sorry, I couldn't confirm your order just now. Please say \"confirm my order\" once more, or ask a member of staff."
+    "refusal_generic": "Sorry, I couldn't confirm your order just now. Please say \"confirm my order\" once more, or ask a member of staff.",
+    "refusal_no_open_order": "There's nothing in your order to confirm yet. What would you like to order?"
   }
 }

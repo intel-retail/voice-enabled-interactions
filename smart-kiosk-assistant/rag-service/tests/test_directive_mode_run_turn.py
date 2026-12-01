@@ -360,6 +360,42 @@ def test_confirmation_claim_not_spoken_when_confirm_fails(monkeypatch):
     assert "Your order is confirmed." not in spoken
 
 
+def test_failure_claim_copied_from_history_not_spoken_on_fallback(monkeypatch):
+    # Observed live: on a repeated "confirm my order" the model copied the
+    # previous refusal, which streamed before the turn fell back, so the tool
+    # path's refusal was spoken a second time.
+    refusal = "Sorry, I couldn't confirm your order just now."
+    monkeypatch.setattr(directive_mode, "stream_completion", _make_fake_stream(refusal))
+
+    spoken: list[str] = []
+    result = _run_turn("confirm my order", spoken)
+
+    assert result is None
+    assert spoken == []
+
+
+def test_failure_claim_released_after_a_committed_action(monkeypatch):
+    monkeypatch.setattr(
+        directive_mode,
+        "stream_completion",
+        _make_fake_stream(
+            "Sorry, we're out of shakes. I've added a cola. <act>add|Cola|1</act>"
+        ),
+    )
+    monkeypatch.setattr(
+        directive_mode,
+        "_execute",
+        AsyncMock(return_value=({"total": 30.0}, ["add_to_order"], ["add_to_order"])),
+    )
+
+    spoken: list[str] = []
+    result = _run_turn("a shake please", spoken)
+
+    assert result is not None
+    assert "Sorry, we're out of shakes." in spoken
+    assert "Sorry, we're out of shakes." in result["reply"]
+
+
 
 # ── Several items in one turn ─────────────────────────────────────────────────
 def test_separate_act_blocks_are_all_executed(monkeypatch):
