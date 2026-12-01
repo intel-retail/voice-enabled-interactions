@@ -314,6 +314,22 @@ def test_sentence_gate_withholds_farewell_after_failed_confirm() -> None:
     assert spoken == []
 
 
+def test_sentence_gate_withholds_apology_after_failed_confirm() -> None:
+    # A later farewell makes chat() replace the whole reply with the refusal,
+    # so an apology released early would be heard before the refusal.
+    from plugins.kiosk.ordering_agent import _SentenceGate
+
+    confirm_guard.record_tool_result(
+        "confirm_active_order", _mcp_envelope(_no_open_order_payload())
+    )
+    spoken: list[str] = []
+    gate = _SentenceGate("yes go ahead", spoken.append)
+
+    gate.feed("Sorry, something went wrong. ", ["confirm_active_order"])
+
+    assert spoken == []
+
+
 # ---------------------------------------------------------------------------
 # _merge_pre_spoken — directive-mode sentences spoken before a fallback
 # ---------------------------------------------------------------------------
@@ -342,6 +358,21 @@ def test_merge_pre_spoken_keeps_tool_path_stream() -> None:
     result = _merge_pre_spoken(
         {"reply": "Added a cola. Anything else?", "streamed": "Added a cola."},
         ["Got it."],
+    )
+
+    assert result["reply"] == "Got it. Added a cola. Anything else?"
+    assert result["streamed"] == "Got it. Added a cola."
+
+
+def test_merge_pre_spoken_with_filtered_gate_stream() -> None:
+    # Directive mode spoke "Got it."; the tool-path gate skipped its own
+    # "Got it." and forwarded "Added a cola.". Nothing may be spoken again.
+    from plugins.kiosk.ordering_agent import _merge_pre_spoken
+
+    result = _merge_pre_spoken(
+        {"reply": "Got it. Added a cola. Anything else?", "streamed": "Got it. Added a cola."},
+        ["Got it."],
+        ["Added a cola."],
     )
 
     assert result["reply"] == "Got it. Added a cola. Anything else?"

@@ -397,6 +397,66 @@ def test_failure_claim_released_after_a_committed_action(monkeypatch):
 
 
 
+def test_farewell_not_spoken_when_confirm_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        directive_mode,
+        "stream_completion",
+        _make_fake_stream(
+            "Thank you for choosing QuickBite Express! Have a great day! <act>confirm</act>"
+        ),
+    )
+    monkeypatch.setattr(
+        directive_mode,
+        "_execute",
+        AsyncMock(return_value=(None, ["confirm_active_order"], [])),
+    )
+
+    spoken: list[str] = []
+    result = _run_turn("confirm my order", spoken)
+
+    assert result is None
+    assert spoken == []
+
+
+def test_unrelated_refusal_kept_when_confirm_commits(monkeypatch):
+    monkeypatch.setattr(
+        directive_mode,
+        "stream_completion",
+        _make_fake_stream("Sorry, we don't have shakes. <act>confirm</act>"),
+    )
+    monkeypatch.setattr(
+        directive_mode,
+        "_execute",
+        AsyncMock(return_value=({"total": 169.0}, ["confirm_active_order"], ["confirm_active_order"])),
+    )
+
+    spoken: list[str] = []
+    result = _run_turn("confirm my order", spoken)
+
+    assert result is not None
+    assert "Sorry, we don't have shakes." in spoken
+
+
+def test_confirm_failure_claim_dropped_when_confirm_commits(monkeypatch):
+    monkeypatch.setattr(
+        directive_mode,
+        "stream_completion",
+        _make_fake_stream("Sorry, I couldn't confirm your order. <act>confirm</act>"),
+    )
+    monkeypatch.setattr(
+        directive_mode,
+        "_execute",
+        AsyncMock(return_value=({"total": 169.0}, ["confirm_active_order"], ["confirm_active_order"])),
+    )
+
+    spoken: list[str] = []
+    result = _run_turn("confirm my order", spoken)
+
+    assert result is not None
+    assert spoken == []
+    assert "couldn't" not in result["reply"]
+
+
 # ── Several items in one turn ─────────────────────────────────────────────────
 def test_separate_act_blocks_are_all_executed(monkeypatch):
     # The model often writes one <act> per item even though the prompt asks for
