@@ -37,8 +37,9 @@ Method
   across all three benchmarks.
 * One session (one kiosk-core "turn") per scripted line, run sequentially --
   kiosk-core's session model is one turn per session (see
-  ``BrowserStreamSession``), same limitation ``v2v_fixture_benchmark.py``
-  already has when replaying multiple fixtures.
+  ``BrowserStreamSession``). Lines of the same scenario share one
+  ``conversation_id`` and send the earlier lines as ``history``, as the
+  browser UI does, so the cart survives from line to line.
 
 Usage::
 
@@ -155,15 +156,16 @@ def load_conversation_file(path: Path) -> list[str]:
 # multi-turn where useful.
 #
 # IMPORTANT when authoring multi-turn scripts -- ALWAYS NAME THE PRODUCT:
-# each line is replayed as its own kiosk-core session with its own freshly
-# generated conversation_id (see replay_fixture), so the AGENT carries no
-# memory from the previous line. Continuity across turns comes from the CART,
-# not the conversation: the benchmark sends no user_id, so every turn runs as
-# config.DEFAULT_ORDERING_USER_ID and the ordering repository resolves the
-# same active draft order for all of them (repository.py looks the draft up
-# by user_id). Adding items and confirming therefore work across lines, but
-# anaphora does not -- "add one of those too" has no referent and will not
-# resolve. Say "add one Chocolate Brownie".
+# each line is replayed as its own kiosk-core session, but every line of a
+# scenario shares one conversation_id and carries the scenario's earlier lines
+# as ``history`` (the last MAX_HISTORY_MESSAGES messages, mirroring the
+# browser UI's maxHistoryTurns). The history is what keeps the cart alive:
+# kiosk-core clears the draft cart at the start of any session with empty
+# history (main.py, _clear_stale_cart_for_new_session). The benchmark sends no
+# user_id, so every turn runs as config.DEFAULT_ORDERING_USER_ID and the
+# ordering repository resolves the same active draft order for all of them.
+# Name the product anyway: the history window is short, and a line that names
+# its item resolves the same way regardless of what the agent remembers.
 #
 # Multi-turn scripts should also END IN A CONFIRM. Confirming flips the draft
 # to 'confirmed', so the next --runs repetition starts from an empty cart. A
@@ -232,6 +234,30 @@ SCRIPTS: dict[str, list[str]] = {
 
 # --script value that sweeps every scenario in SCRIPTS in one pass.
 ALL_SCRIPTS = "all"
+
+# Prior messages sent as ``history`` with each scripted line -- the same window
+# the browser UI sends (kiosk-ui/src/constants.ts, maxHistoryTurns).
+MAX_HISTORY_MESSAGES = 4
+
+
+def build_history_entries(line: str, turn: v2v.TurnResult) -> list[dict[str, str]]:
+    """Return the history messages one replayed turn contributes.
+
+    The user message is always recorded, even when ASR or the agent failed:
+    kiosk-core clears the draft cart whenever history is empty, so leaving it
+    empty after a failed first turn would wipe anything that turn did add.
+
+    Args:
+        line: The scripted text that was spoken for this turn.
+        turn: The replay result for that line.
+
+    Returns:
+        ``[user]`` or ``[user, assistant]`` messages in the UI's shape.
+    """
+    entries = [{"role": "user", "content": (turn.transcript or line).strip()}]
+    if turn.reply.strip():
+        entries.append({"role": "assistant", "content": turn.reply.strip()})
+    return entries
 
 # Repetitions of the whole script. This used to be 3 here, 1 in the Makefile
 # and 12 in the performance-tools orchestrator -- three different answers to
@@ -421,11 +447,12 @@ def main(argv: list[str] | None = None) -> int:
     v2v.ensure_uplink_available(args.uplink)
 
     # ``segments`` preserves scenario boundaries so each scripted conversation
-    # replays as ONE kiosk-core conversation (shared conversation_id across its
-    # turns). This matters for any script that builds a cart over several turns
-    # and then confirms it: kiosk-core clears the draft whenever a turn arrives
-    # under a new conversation, so a per-turn conversation would make the closing
-    # "please confirm my order" turn hit an empty cart and fail. ``--script all``
+    # replays as ONE kiosk-core conversation: a shared conversation_id plus the
+    # scenario's earlier turns sent as ``history``, exactly as the browser UI
+    # does. This matters for any script that builds a cart over several turns
+    # and then confirms it: kiosk-core clears the draft at the start of any
+    # session whose history is empty, so without history the closing "please
+    # confirm my order" turn would hit an empty cart and fail. ``--script all``
     # keeps each scenario a separate conversation rather than bleeding one cart
     # across four unrelated journeys.
     segments: list[tuple[str, list[str]]]
@@ -483,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
                 # real order, and a fresh id each run starts every repetition
                 # from an empty cart.
                 conversation_id = f"v2v-scripted-{uuid.uuid4().hex[:8]}"
+                history: list[dict[str, str]] = []
                 for line in seg_lines:
                     i += 1
                     print(f'[v2v-scripted] {script_name} turn {i}/{len(lines)} run {run}/{args.runs}: "{line}"')
@@ -521,9 +549,11 @@ def main(argv: list[str] | None = None) -> int:
                         explicit_end_mark=args.explicit_end_mark,
                         uplink=args.uplink,
                         conversation_id=conversation_id,
+                        history=history[-MAX_HISTORY_MESSAGES:],
                     )
                     turn.fixture = f"{script_name}:line{i}"
                     report.turns.append(turn)
+                    history.extend(build_history_entries(line, turn))
 
                     if turn.error:
                         print(f"[v2v-scripted]   FAILED: {turn.error}")
