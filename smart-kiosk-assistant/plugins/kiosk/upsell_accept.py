@@ -29,8 +29,9 @@ import re
 # "<name> (<currency><price>)" (see kiosk_core/ordering/mcp_server.py), and a
 # name can carry its own parentheses ("Classic French Fries (Regular)"), so
 # only the LAST parenthesised group, the one holding a number, is the price.
+# The price is optional, so an offer spoken without one is still recognized.
 _OFFER_RE = re.compile(
-    r"Would you also like (?P<name>.+?)\s*\([^()\d]{0,4}\d[\d.,]*\)\?\s*$",
+    r"Would you also like (?P<name>.+?)(?:\s*\([^()\d]{0,4}\d[\d.,]*\))?\?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 
