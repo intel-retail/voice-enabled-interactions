@@ -1108,14 +1108,17 @@ def replay_fixture(
     explicit_end_mark: bool = False,
     uplink: str = "ws",
     conversation_id: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> TurnResult:
     result = TurnResult(fixture=fixture.name, run=run)
-    # A multi-turn scripted conversation must thread ONE conversation_id across
-    # all of its turns: kiosk-core clears the draft cart whenever a turn arrives
-    # under a new conversation (see _clear_stale_cart_for_new_session), so a
-    # per-turn id makes the closing "confirm my order" turn hit an empty cart and
-    # fail. Callers that genuinely want an isolated single turn simply omit it
-    # and get a fresh conversation per replay, as before.
+    # A multi-turn scripted conversation must replay like the browser UI does:
+    # ONE conversation_id across all of its turns AND the prior turns as
+    # ``history``. kiosk-core clears the draft cart at the start of any session
+    # whose history is empty (see _clear_stale_cart_for_new_session in main.py)
+    # -- the conversation_id alone does not prevent that -- so without history
+    # every line starts on an empty cart and the closing "confirm my order"
+    # turn has nothing to confirm. Callers that genuinely want an isolated
+    # single turn simply omit both and get a fresh conversation per replay.
     conversation_id = conversation_id or f"v2v-bench-{uuid.uuid4().hex[:8]}"
 
     # Same session parameters start-file used to send, minus the file itself
@@ -1133,6 +1136,7 @@ def replay_fixture(
         "rag_url": CONTAINER_RAG_URL,
         "tts_url": CONTAINER_TTS_URL,
         "conversation_id": conversation_id,
+        "history": list(history or []),
     }
 
     try:

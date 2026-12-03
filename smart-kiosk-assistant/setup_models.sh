@@ -62,8 +62,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODELS_DIR="${SCRIPT_DIR}/models"
 QUEUE_MODELS_DIR="${SCRIPT_DIR}/queue-service/models"
 SILERO_VAD_MODEL_PATH="${SCRIPT_DIR}/kiosk_core/models/silero_vad.onnx"
-SILERO_VAD_URL="https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx"
-# SHA256 of the v5 ONNX pinned above -- guards against a corrupt/partial
+# Pinned to a release tag, not master: upstream replaces the file on master
+# with each model release, which broke the checksum below (issue #168).
+SILERO_VAD_URL="https://github.com/snakers4/silero-vad/raw/v6.2.3/src/silero_vad/data/silero_vad.onnx"
+# SHA256 of the v6.2.3 ONNX pinned above -- guards against a corrupt/partial
 # download or an unexpected upstream change silently landing in the image.
 SILERO_VAD_SHA256="1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
 VENV_DIR="${SCRIPT_DIR}/.setup-venv"

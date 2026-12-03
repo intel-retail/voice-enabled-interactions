@@ -661,6 +661,20 @@ _CONFIRM_CLAIM_RE = re.compile(
 # the cart is real, it simply has not been confirmed yet.
 _UNCONFIRMED_TAIL = "Would you like to confirm your order?"
 
+# An end-of-order farewell ("Thank you for choosing QuickBite Express! Have a
+# great day!"). It is only true once the order went through, so after a FAILED
+# confirm it implies a success that never happened. Observed live (GitHub
+# issue #169): confirm_active_order returned "No open order to confirm.", the
+# claim sentence was stripped, but the farewell survived and the refusal was
+# appended after it — "Thank you for choosing ...! Sorry, I couldn't confirm
+# your order".
+_FAREWELL_RE = re.compile(
+    r"\bthank(?:s| you)\b[^.!?]{0,40}?\b(?:choosing|ordering|your order|visiting|dining)\b"
+    r"|\bhave a (?:great|good|nice|wonderful|lovely) (?:day|meal|evening|night)\b"
+    r"|\benjoy your (?:meal|food|order)\b",
+    re.IGNORECASE,
+)
+
 
 def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, bool]:
     """Remove "your order is confirmed" claims that no confirm tool *actually
@@ -678,9 +692,13 @@ def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, b
     This checks ``confirm_guard``'s recorded *result* instead of the bare tool
     name, so a failed confirm attempt is treated the same as no attempt at all.
 
-    Only the offending sentences are dropped, not the whole reply: the item
-    names, prices, and upsell lines around them came from a real tool result and
-    are worth keeping.
+    When no confirm was attempted, only the offending sentences are dropped:
+    the item names, prices, and upsell lines around them came from a real tool
+    result and are worth keeping. When a confirm was attempted and *failed*,
+    a reply that claims success or signs off with a farewell is replaced
+    wholesale by the refusal — keeping "Thank you for choosing us! Have a
+    great day!" next to "Sorry, I couldn't confirm your order" contradicts
+    itself.
 
     Args:
         reply: The assistant's drafted reply.
@@ -691,31 +709,33 @@ def _strip_false_confirmation(reply: str, tool_calls: list[str]) -> tuple[str, b
     Returns:
         ``(reply, changed)`` — the cleaned reply and whether anything was cut.
     """
-    if not reply or confirm_guard.current_state().succeeded:
-        return reply, False
-    if not _CONFIRM_CLAIM_RE.search(reply):
+    state = confirm_guard.current_state()
+    if not reply or state.succeeded:
         return reply, False
 
-    # A confirm was attempted this turn and failed (e.g. a hallucinated
-    # order_id) rather than never being attempted at all — say so honestly
-    # instead of the generic "would you like to confirm?" invitation, which
-    # reads as if the customer hasn't asked yet when they just did.
-    fallback = (
-        confirm_guard.build_refusal()
-        if confirm_guard.current_state().attempted
-        else _UNCONFIRMED_TAIL
-    )
+    if state.attempted:
+        # A confirm was attempted this turn and failed (a hallucinated
+        # order_id, or no open order at all). A success claim or a farewell
+        # anywhere in the reply makes it self-contradictory once the refusal
+        # is added, so speak only the refusal. A reply that already explains
+        # the failure honestly (neither pattern matches) is left alone.
+        if _CONFIRM_CLAIM_RE.search(reply) or _FAREWELL_RE.search(reply):
+            return confirm_guard.build_refusal(), True
+        return reply, False
+
+    if not _CONFIRM_CLAIM_RE.search(reply):
+        return reply, False
 
     sentences = [s.strip() for s in _SENTENCE_END_RE.split(reply) if s.strip()]
     kept = [s for s in sentences if not _CONFIRM_CLAIM_RE.search(s)]
     if not kept:
         # The entire reply was the false claim — there is nothing truthful left
         # to keep, so ask for confirmation instead of inventing content.
-        return fallback, True
+        return _UNCONFIRMED_TAIL, True
 
     cleaned = " ".join(kept)
     if "confirm" not in cleaned.lower():
-        cleaned = f"{cleaned} {fallback}"
+        cleaned = f"{cleaned} {_UNCONFIRMED_TAIL}"
     return cleaned, True
 
 
@@ -1398,6 +1418,47 @@ def _normalise_for_compare(text: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+def _merge_pre_spoken(
+    result: dict[str, Any],
+    pre_spoken: list[str],
+    forwarded: list[str] | None = None,
+) -> dict[str, Any]:
+    """Account for sentences directive mode spoke before falling back.
+
+    Directive mode streams prose before its directive runs. When it then falls
+    back, those sentences have already reached TTS, but the tool-path result
+    reports only its own stream, so the caller speaks the whole reply after
+    them. Observed live: the model copied "What would you like to order?" from
+    history, then the tool-path reply ended with the same question and the
+    customer heard it twice. Sentences already heard are dropped from the
+    reply, and the reply and ``streamed`` are prefixed with what was spoken.
+
+    ``forwarded`` is what the tool-path gate actually passed to TTS after
+    already-heard sentences were filtered out (see chat()). When given, it
+    replaces the gate's ``streamed``, which still includes the skipped ones.
+    """
+    if not pre_spoken:
+        return result
+    spoken_text = " ".join(pre_spoken).strip()
+    heard = {_normalise_for_compare(s).lower() for s in pre_spoken}
+    reply = (result.get("reply") or "").strip()
+    kept = [
+        s for s in _SENTENCE_END_RE.split(reply)
+        if s.strip() and _normalise_for_compare(s).lower() not in heard
+    ]
+    rest = " ".join(kept)
+    streamed = result.get("streamed") or ""
+    if streamed and forwarded is not None:
+        streamed = " ".join(forwarded)
+    if not (streamed and _normalise_for_compare(rest).startswith(
+        _normalise_for_compare(streamed)
+    )):
+        streamed = ""
+    result["reply"] = f"{spoken_text} {rest}".strip()
+    result["streamed"] = f"{spoken_text} {streamed}".strip()
+    return result
+
+
 class _SentenceGate:
     """Releases complete sentences early, but only when they are provably safe.
 
@@ -1497,6 +1558,14 @@ class _SentenceGate:
         #      alone reintroduces the exact bug _strip_false_confirmation now
         #      guards against post-hoc. See agentic/confirm_guard.py.
         if _CONFIRM_CLAIM_RE.search(sentence) and not confirm_guard.current_state().succeeded:
+            return False
+        # (c2b) After a FAILED confirm, _strip_false_confirmation may replace
+        #       the whole reply with the refusal (a farewell or claim anywhere
+        #       in it is enough), which is only known once the reply is
+        #       complete. Hold every sentence, or an apology already spoken is
+        #       followed by the refusal.
+        _confirm_state = confirm_guard.current_state()
+        if _confirm_state.attempted and not _confirm_state.succeeded:
             return False
         # (c3) menu_guard.validate_reply() can still rewrite the reply whenever
         #      this turn had an off-menu/ambiguous rejection — either because
@@ -2610,6 +2679,24 @@ class OrderingAgent:
         # generation, and other questions/browse turns have nothing to gain
         # here. Never used for speculative drafts, which rely on dry_run
         # plumbing this path does not implement.
+        # Sentences directive mode spoke before falling back; every return
+        # below passes through _merge_pre_spoken so they are not spoken twice.
+        pre_spoken: list[str] = []
+        # What the tool-path gate passed on after dropping sentences that were
+        # already heard in pre_spoken.
+        forwarded: list[str] = []
+
+        def _directive_on_sentence(sentence: str) -> None:
+            pre_spoken.append(sentence)
+            on_safe_sentence(sentence)
+
+        def _tool_path_on_sentence(sentence: str) -> None:
+            heard = {_normalise_for_compare(s).lower() for s in pre_spoken}
+            if _normalise_for_compare(sentence).lower() in heard:
+                return
+            forwarded.append(sentence)
+            on_safe_sentence(sentence)
+
         if (
             directive_mode.DIRECTIVE_MODE
             and not speculative
@@ -2627,7 +2714,9 @@ class OrderingAgent:
                         history=history,
                         menu_block=menu_block,
                         base_instruction=_AGENT_INSTRUCTION,
-                        on_safe_sentence=on_safe_sentence,
+                        on_safe_sentence=(
+                            _directive_on_sentence if on_safe_sentence is not None else None
+                        ),
                     )
                     if result is not None:
                         _speculative_ctx.reset(speculative_token)
@@ -2771,7 +2860,7 @@ class OrderingAgent:
                 _cart_state_ctx.reset(cart_state_token)
                 _speculative_ctx.reset(speculative_token)
                 _tool_call_log_ctx.reset(tool_call_log_token)
-                return {
+                return _merge_pre_spoken({
                     "reply": spoken,
                     "tool_calls": [],
                     "tool_call_detail": [],
@@ -2785,7 +2874,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }
+                }, pre_spoken, forwarded)
             # A requested fact was missing from the parsed data (e.g. pin
             # unavailable) — fall through to the normal pre-grounded path
             # below rather than speak an incomplete answer.
@@ -2827,7 +2916,7 @@ class OrderingAgent:
                 _cart_state_ctx.reset(cart_state_token)
                 _speculative_ctx.reset(speculative_token)
                 _tool_call_log_ctx.reset(tool_call_log_token)
-                return {
+                return _merge_pre_spoken({
                     "reply": spoken,
                     "tool_calls": ["confirm_active_order"],
                     "tool_call_detail": [],
@@ -2841,7 +2930,7 @@ class OrderingAgent:
                     "template_ms": template["ms"],
                     "templated": True,
                     "streamed": "",
-                }
+                }, pre_spoken, forwarded)
             # Nothing to confirm (order already closed, or confirm failed) —
             # fall through to the normal path rather than speaking a guess.
 
@@ -2910,7 +2999,11 @@ class OrderingAgent:
 
         try:
             gate = (
-                _SentenceGate(message, on_safe_sentence, pregrounded=pregrounded)
+                _SentenceGate(
+                    message,
+                    _tool_path_on_sentence if pre_spoken else on_safe_sentence,
+                    pregrounded=pregrounded,
+                )
                 if (on_safe_sentence is not None and agent_cfg.STREAM_SENTENCES)
                 else None
             )
@@ -3024,7 +3117,7 @@ class OrderingAgent:
                 session_id, latency_ms, exc, exc_info=True,
             )
             llm = llm_metrics.snapshot()
-            return {
+            return _merge_pre_spoken({
                 "reply": "Sorry, I encountered an error. Please try again.",
                 "tool_calls": [],
                 "tool_call_detail": _tool_call_log_ctx.get() or [],
@@ -3032,7 +3125,7 @@ class OrderingAgent:
                 "llm_ttft_ms": llm["ttft_ms"],
                 "llm_calls": llm["calls"],
                 "retrieval_ms": llm_metrics.retrieval_snapshot()["ms"],
-            }
+            }, pre_spoken, forwarded)
 
         latency_ms = (time.perf_counter() - t_start) * 1000
         llm = llm_metrics.snapshot()
@@ -3189,7 +3282,7 @@ class OrderingAgent:
             )
             streamed = ""
 
-        return {
+        return _merge_pre_spoken({
             "reply": reply,
             "tool_calls": tool_calls,
             "tool_call_detail": _tool_call_log_ctx.get() or [],
@@ -3203,7 +3296,7 @@ class OrderingAgent:
             "template_ms": template["ms"],
             "templated": template["calls"] > 0,
             "streamed": streamed,
-        }
+        }, pre_spoken, forwarded)
 
     async def _force_confirm(self, user_id: str, session_id: str) -> str:
         """Confirm the customer's open draft order deterministically.
