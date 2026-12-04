@@ -470,9 +470,9 @@ Known limitations of the Ranger Burgers menu:
   total and the item list in a menu-guard reply. A follow-up change makes the
   currency configurable.
 - Each product in `products.yaml` has an `aliases` list, such as
-  "medium soda" for `Fountain Drink, Medium`. kiosk-core does not read aliases
-  yet, so an order must use a name close to the menu name. A follow-up change
-  adds alias matching.
+  "medium soda" for `Fountain Drink, Medium`. kiosk-core resolves a reference
+  that equals an alias exactly. A reference that only contains an alias, such
+  as "medium soda with no ice", goes through the normal name matching.
 
 A set of 1,051 test utterances for this menu, with the expected cart for each
 order, is in `Sample_data/ranger-burgers/`. See the README in that folder.
