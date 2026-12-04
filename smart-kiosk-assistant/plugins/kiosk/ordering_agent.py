@@ -34,6 +34,7 @@ from agentic import config as agent_cfg
 from plugins.kiosk import confirm_guard
 from agentic import domain_config
 from plugins.kiosk import directive_mode
+from plugins.kiosk import category_answer
 from plugins.kiosk import item_intent_guard
 from agentic import llm_metrics
 from plugins.kiosk import menu_guard
@@ -2635,6 +2636,46 @@ class OrderingAgent:
                 "templated": True,
                 "streamed": "",
             }
+
+        # ── Category-question fast path ────────────────────────────────
+        # "What drinks do you have?" gets one short line naming a bestseller,
+        # and show_category tells the kiosk UI which section to show. The
+        # tool-calling path spent ~840 ms writing a list_products call and then
+        # read every item and price aloud. Plain category questions only (see
+        # category_answer.match); everything else falls through unchanged.
+        if not speculative and reply_templates.is_browse_intent(message):
+            _tpl_start = time.monotonic()
+            category_hit = await category_answer.answer(message)
+            if category_hit is not None:
+                llm_metrics.record_template((time.monotonic() - _tpl_start) * 1000)
+                template = llm_metrics.template_snapshot()
+                _speculative_ctx.reset(speculative_token)
+                _tool_call_log_ctx.reset(tool_call_log_token)
+                result = {
+                    "reply": category_hit["reply"],
+                    "tool_calls": [],
+                    "tool_call_detail": [],
+                    "llm_ms": None,
+                    "llm_ttft_ms": None,
+                    "llm_calls": 0,
+                    "retrieval_ms": None,
+                    "mcp_ms": None,
+                    "mcp_calls": 0,
+                    "guard_ms": None,
+                    "template_ms": template["ms"],
+                    "templated": True,
+                    "streamed": "",
+                    "show_category": category_hit["show_category"],
+                }
+                logger.info(
+                    "[CATEGORY] answered without the model | session=%s category=%s veg_only=%s",
+                    session_id, category_hit["show_category"], category_hit["veg_only"],
+                )
+                try:
+                    await self._record_directive_turn(user_id, session_id, history, message, result)
+                except Exception:
+                    logger.warning("[CATEGORY] could not record turn in ADK session", exc_info=True)
+                return result
 
         # ── Upsell-acceptance fast path ─────────────────────────────────
         # "Yes, please add that." right after "Would you also like <item>?"

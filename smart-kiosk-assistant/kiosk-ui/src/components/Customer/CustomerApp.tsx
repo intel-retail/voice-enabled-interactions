@@ -117,6 +117,7 @@ export function CustomerApp() {
 
   const {
     phase,
+    showCategory,
     messages,
     partialUser,
     partialAssistant,
@@ -127,6 +128,12 @@ export function CustomerApp() {
     endConversation,
     interruptSpeaking,
   } = useVoiceSession({ deviceId: '', enabled: true, onTurnComplete });
+
+  // "What drinks do you have?": the kiosk answers in one line and the menu
+  // scrolls to that category, the same as tapping it on the rail.
+  useEffect(() => {
+    if (showCategory) handleSelectCategory(showCategory.key);
+  }, [showCategory, handleSelectCategory]);
 
   const cartActive = phase === 'listening' || phase === 'processing' || playbackState !== 'idle';
 
