@@ -14,7 +14,7 @@ import type { ChatMessage, TtsPlaybackState, VoicePhase } from '../../types';
 const EXAMPLE_PROMPTS = [
   'What are your opening hours?',
   "I'd like a chicken burger and fries",
-  'Do you have vegetarian or non-veg options?',
+  'What desserts do you have?',
   'What are your most popular dishes?',
   'Where can I find the restroom?',
   'Remove the fries from my cart',

@@ -152,7 +152,17 @@ def _render_opener(
         return _opener_cache[key]
 
 
-_SENTENCE_PATTERN = re.compile(r"^(.+?[.!?,:;](?:[\"')\]]+)?)(?:\s+|$)", re.DOTALL)
+# A comma ends a phrase, except inside a menu name that carries its size or
+# count after a comma ("Ranger Fries, Medium", "Ranger Nuggets, 10 piece",
+# "Iced Tea, Sweet, Large"). Splitting there voices the name in two pieces with
+# a gap between them.
+_NAME_SUFFIX_AFTER_COMMA = (
+    r"(?!\s+(?:small|medium|large|regular|sweet|unsweet(?:ened)?|\d+\s*(?:piece|pc|pcs|oz|ml)s?)\b)"
+)
+_SENTENCE_PATTERN = re.compile(
+    r"^(.+?(?:[.!?:;]|," + _NAME_SUFFIX_AFTER_COMMA + r")(?:[\"')\]]+)?)(?:\s+|$)",
+    re.DOTALL | re.IGNORECASE,
+)
 # Whisper hallucination tokens to strip from transcripts
 _WHISPER_JUNK = re.compile(
     r"\[(?:BLANK_AUDIO|Music|Noise|Applause|Laughter|Silence|Background Music|noise|music)\]",

@@ -1405,7 +1405,14 @@ _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
 # safety condition in ``_SentenceGate._is_safe()`` still applies per phrase —
 # they are local (word-boundary) regex checks, so a claim never straddles a
 # phrase boundary undetected.
-_PHRASE_BREAK_RE = re.compile(r"(?<=[.!?])\s+|(?<!\d)(?<=,)\s+")
+# No break at a comma that sits inside a menu name with its size or count
+# ("Ranger Fries, Medium", "Ranger Nuggets, 10 piece"); see the same rule in
+# kiosk_core/audio_session.py.
+_PHRASE_BREAK_RE = re.compile(
+    r"(?<=[.!?])\s+|(?<!\d)(?<=,)\s+"
+    r"(?!(?:small|medium|large|regular|sweet|unsweet(?:ened)?|\d+\s*(?:piece|pc|pcs|oz|ml)s?)\b)",
+    re.IGNORECASE,
+)
 
 
 def _normalise_for_compare(text: str) -> str:
