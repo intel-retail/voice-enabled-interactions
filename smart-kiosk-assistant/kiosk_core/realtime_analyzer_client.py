@@ -104,6 +104,11 @@ class RealtimeAnalyzerClient:
         # independent of the real-commit sequence above.
         self._preview_sequence = -1
         self._preview_text = ""
+        # Send time (monotonic) of the preview request now in flight, and of
+        # the preview that produced the current _preview_text. See
+        # preview_text_since().
+        self._preview_request_sent_at: float | None = None
+        self._preview_text_sent_at: float | None = None
 
         # Every wall-clock (monotonic) timestamp at which a NON-EMPTY
         # transcript update landed, from either a preview or a real commit.
@@ -320,6 +325,7 @@ class RealtimeAnalyzerClient:
             # currently buffered -- discard it.
             self._preview_sequence = -1
             self._preview_text = ""
+            self._preview_text_sent_at = None
             if self._latest_text.strip():
                 self._content_landings.append(time.monotonic())
                 self._latest_text_commit_sent_at = commit_sent_at
@@ -333,6 +339,9 @@ class RealtimeAnalyzerClient:
             if is_fresh:
                 self._preview_sequence = sequence
                 self._preview_text = event.get("transcript", "") or ""
+                # Only one preview is ever in flight, so this response
+                # answers the request stamped in preview().
+                self._preview_text_sent_at = self._preview_request_sent_at
                 if self._preview_text.strip():
                     # Record this landing -- used for the "customer's last
                     # word -> transcript ready" figure below. Only recorded
@@ -439,6 +448,7 @@ class RealtimeAnalyzerClient:
                 # Stale in-flight marker (response never arrived) -- fall
                 # through and send a fresh request rather than wedging.
             self._preview_in_flight = True
+            self._preview_request_sent_at = time.monotonic()
         self._pending_request_sent_at = time.monotonic()
         try:
             self._enqueue_with_silence_hint(
@@ -518,6 +528,25 @@ class RealtimeAnalyzerClient:
         official transcript, which is built exclusively from real commits.
         """
         with self._lock:
+            return self._preview_text
+
+    def preview_text_since(self, reference_ts: float | None) -> str:
+        """Preview text, if the preview that produced it was SENT at/after ``reference_ts``.
+
+        For the endpoint-completeness check ONLY, in analyzer low-latency
+        mode. That mode skips the intermediate commit, so committed_text_since()
+        has nothing to offer and the check used to wait for the preview text
+        to read unchanged for the stability window. A preview sent after the
+        customer's last speech frame covers every word up to it, the same way
+        a commit sent then does, so it needs no stability window either.
+
+        Returns "" when no preview has landed, when its text is empty, or when
+        it was sent before ``reference_ts``, so the caller fails closed.
+        """
+        with self._lock:
+            sent_at = self._preview_text_sent_at
+            if reference_ts is None or sent_at is None or sent_at < reference_ts:
+                return ""
             return self._preview_text
 
     def committed_text_since(self, reference_ts: float | None) -> str:
