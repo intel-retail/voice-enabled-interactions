@@ -156,6 +156,25 @@ class TestSpeakCatalogue:
                             "They're on the screen now.")
         assert "₹" not in sentence
 
+    def test_price_question_on_a_category_gets_the_price(self):
+        # Dec 3rd, 2026 rc3 run: "What's the price of a Mango Lassi?" reached
+        # list_products(drinks) and got the short category line, no price.
+        payload = [
+            {"product_id": "D1", "name": "Cold Coffee (300 ml)", "category": "drinks", "price": 99.0,
+             "is_bestseller": True},
+            {"product_id": "D2", "name": "Mango Lassi (300 ml)", "category": "drinks", "price": 89.0},
+        ]
+        sentence = rt.speak("list_products", _envelope(payload), "What's the price of a Mango Lassi?")
+        assert sentence == "The Mango Lassi (300 ml) costs ₹89."
+
+    def test_price_question_without_one_named_item_lists_every_price(self):
+        payload = [
+            {"product_id": "D1", "name": "Cold Coffee (300 ml)", "category": "drinks", "price": 99.0},
+            {"product_id": "D2", "name": "Mango Lassi (300 ml)", "category": "drinks", "price": 89.0},
+        ]
+        sentence = rt.speak("list_products", _envelope(payload), "How much are your drinks?")
+        assert "Cold Coffee (300 ml) (₹99)" in sentence and "Mango Lassi (300 ml) (₹89)" in sentence
+
     def test_rows_from_several_categories_still_list_names(self):
         payload = [
             {"product_id": "B1", "name": "Aloo Tikki Burger", "category": "burgers", "price": 119.0},
