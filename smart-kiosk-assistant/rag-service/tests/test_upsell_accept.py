@@ -161,3 +161,97 @@ def test_chat_yes_without_offer_does_not_add(monkeypatch) -> None:
             history=_history("Your total is now ₹169. Would you like anything else?"),
         ))
     accept.assert_not_awaited()
+
+
+class TestDeclineOfOffer:
+    """"No, thank you." to an offer turns down the item; it does not close the order."""
+
+    @pytest.mark.parametrize("message", ["No, thank you.", "No thanks", "Nope", "I'm good", "No"])
+    def test_plain_decline_does_not_close(self, message: str) -> None:
+        assert not upsell_accept.closes_order(message)
+
+    @pytest.mark.parametrize(
+        "message",
+        ["No thanks, that's all.", "That's it", "Nothing else", "I'm all done", "I'm all set", "No, check out",
+         "No, that'll do it."],
+    )
+    def test_done_words_close(self, message: str) -> None:
+        assert upsell_accept.closes_order(message)
+
+    def _agent_with_cart(self, monkeypatch) -> tuple[OrderingAgent, AsyncMock]:
+        agent = _agent(monkeypatch)
+        # The decline paths run after the ADK session is seeded from history.
+        agent._session_service = SimpleNamespace(get_session=AsyncMock(return_value=object()))
+        cart = ordering_agent._CartState()
+        cart.known_items = [{"product_id": "BURGER-002", "quantity": 1}]
+        agent._cart_states["session-1"] = cart
+        confirm = AsyncMock(return_value="Your order is confirmed. Enjoy your meal!")
+        monkeypatch.setattr(agent, "_force_confirm", confirm)
+        return agent, confirm
+
+    def test_no_thank_you_after_offer_asks_anything_else(self, monkeypatch) -> None:
+        # Live session, Nov 27th, 2026: this confirmed the order.
+        pytest.importorskip("google.adk")
+        agent, confirm = self._agent_with_cart(monkeypatch)
+        offer = "Got it. Your total is now $7.28. Would you also like Ranger Onion Rings?"
+        result = _run(agent.chat(message="No, thank you.", session_id="session-1",
+                                 user_id="user-1", history=_history(offer)))
+        confirm.assert_not_awaited()
+        assert result["reply"] == upsell_accept.OFFER_DECLINED_REPLY
+        assert result["tool_calls"] == []
+
+    def test_next_no_closes_the_order(self, monkeypatch) -> None:
+        pytest.importorskip("google.adk")
+        agent, confirm = self._agent_with_cart(monkeypatch)
+        result = _run(agent.chat(message="No, thank you.", session_id="session-1", user_id="user-1",
+                                 history=_history(upsell_accept.OFFER_DECLINED_REPLY)))
+        confirm.assert_awaited_once()
+        assert result["tool_calls"] == ["confirm_active_order"]
+
+    def test_done_words_after_offer_close(self, monkeypatch) -> None:
+        pytest.importorskip("google.adk")
+        agent, confirm = self._agent_with_cart(monkeypatch)
+        offer = "Got it. Your total is now $7.28. Would you also like Ranger Onion Rings?"
+        _run(agent.chat(message="Nothing else, thanks.", session_id="session-1",
+                        user_id="user-1", history=_history(offer)))
+        confirm.assert_awaited_once()
+
+
+def test_thatll_do_it_is_a_whole_utterance_decline() -> None:
+    # Live session, Nov 27th, 2026: missed, so the LLM took 6 s to confirm.
+    assert ordering_agent._DECLINE_CLOSE_RE.match("No, that'll do it.")
+    assert ordering_agent._DECLINE_CLOSE_RE.match("That will do.")
+
+
+class TestDeclineOfConfirm:
+    """"No, thank you." to "Would you like to confirm your order?" leaves the order open."""
+
+    _ASK = "Got it. Your total is now $7.28. " + ordering_agent._UNCONFIRMED_TAIL
+
+    @pytest.mark.parametrize("message", ["No, thank you.", "No thanks", "Nope", "No"])
+    def test_no_to_confirm_question(self, message: str) -> None:
+        assert upsell_accept.declines_confirm(message, _history(self._ASK))
+
+    @pytest.mark.parametrize("message", ["I'm good", "That's all", "No, check out"])
+    def test_done_words_are_not_a_decline(self, message: str) -> None:
+        assert not upsell_accept.declines_confirm(message, _history(self._ASK))
+
+    def test_no_after_anything_else_is_not_a_confirm_decline(self) -> None:
+        history = _history("Your total is now $7.28. Would you like anything else?")
+        assert not upsell_accept.declines_confirm("No, thank you.", history)
+
+    def test_chat_no_thank_you_leaves_order_open(self, monkeypatch) -> None:
+        pytest.importorskip("google.adk")
+        agent, confirm = TestDeclineOfOffer._agent_with_cart(None, monkeypatch)
+        result = _run(agent.chat(message="No, thank you.", session_id="session-1",
+                                 user_id="user-1", history=_history(self._ASK)))
+        confirm.assert_not_awaited()
+        assert result["reply"] == upsell_accept.CONFIRM_DECLINED_REPLY
+        assert result["tool_calls"] == []
+
+    def test_chat_nothing_else_still_confirms(self, monkeypatch) -> None:
+        pytest.importorskip("google.adk")
+        agent, confirm = TestDeclineOfOffer._agent_with_cart(None, monkeypatch)
+        _run(agent.chat(message="Nothing else, thanks.", session_id="session-1",
+                        user_id="user-1", history=_history(self._ASK)))
+        confirm.assert_awaited_once()

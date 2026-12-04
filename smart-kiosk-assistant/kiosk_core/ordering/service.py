@@ -26,7 +26,7 @@ from kiosk_core.ordering.repository import (
     SqliteOrderRepository,
     SqliteProductRepository,
 )
-from kiosk_core.ordering.upsell import UpsellEngine
+from kiosk_core.ordering.upsell import UpsellEngine, UpsellLedger
 from kiosk_core.qsr_mcp.agent_tools import upsell_enabled
 
 logger = logging.getLogger(__name__)
@@ -166,6 +166,9 @@ class OrderingService:
 
     def __init__(self, upsell_rules_path: str):
         self._upsell_engine = UpsellEngine(upsell_rules_path)
+        from kiosk_core.config import UPSELL_MAX_PER_ORDER
+
+        self._upsell_ledger = UpsellLedger(UPSELL_MAX_PER_ORDER)
 
     # ------------------------------------------------------------------
     # Products
@@ -724,6 +727,39 @@ class OrderingService:
             cart_products=cart_products,
             all_products=all_products,
         )
+
+    async def offer_for_added(
+        self,
+        order_id: int | None,
+        added_product_ids: list[str],
+        cart_product_ids: list[str],
+        dry_run: bool = False,
+    ) -> list[UpsellSuggestion]:
+        """Return the one offer to make after an add, or none.
+
+        Only the items added in this call trigger an offer, and each order
+        gets at most ``UPSELL_MAX_PER_ORDER`` offers, never the same kind
+        twice (see ``UpsellLedger``).
+
+        Args:
+            order_id: The order the items went into.
+            added_product_ids: Products this call added.
+            cart_product_ids: Every product in the order after the add.
+            dry_run: True for a speculative preview; nothing is recorded.
+        """
+        if not upsell_enabled() or not added_product_ids:
+            return []
+        async with get_db() as db:
+            prod_repo = SqliteProductRepository(db)
+            all_products = {p.product_id: p for p in await prod_repo.list_all()}
+        return self._upsell_ledger.offer(
+            self._upsell_engine, all_products, order_id, added_product_ids, cart_product_ids,
+            record=not dry_run,
+        )
+
+    def forget_upsell(self, order_id: int | None) -> None:
+        """Clear an order's offer history once it is confirmed or cancelled."""
+        self._upsell_ledger.forget(order_id)
 
     # ------------------------------------------------------------------
     # Sync bridge for startup (seed)

@@ -1098,6 +1098,10 @@ UPSELL_RULES_YAML_PATH = os.getenv(
 # (~350 ms of LLM decode on Panther Lake iGPU), so this directly trades upsell
 # breadth against spoken-reply latency.  1 keeps the turn inside the 3-4 s SLA.
 UPSELL_MAX_SUGGESTIONS = int(os.getenv("KIOSK_CORE_UPSELL_MAX_SUGGESTIONS", "1"))
+# Upsell offers on one order. A cashier asks once ("fries with that?"), not on
+# every item; see UpsellLedger in kiosk_core/ordering/upsell.py. 0 turns
+# offers off for every order.
+UPSELL_MAX_PER_ORDER = int(os.getenv("KIOSK_CORE_UPSELL_MAX_PER_ORDER", "1"))
 
 # ── Identity / biometric authentication feature ──────────────────────────────
 # Master switch for the multimodal (face + voice) identity subsystem.  When

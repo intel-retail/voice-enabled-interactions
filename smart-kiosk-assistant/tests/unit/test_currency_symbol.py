@@ -59,15 +59,15 @@ def test_upsell_display_uses_menu_symbol(monkeypatch) -> None:
         model_dump=lambda: {"product": {"name": "Fountain Drink, Medium", "price": 1.79}}
     )
 
-    async def fake_suggestions(_request):
+    async def fake_suggestions(*_a, **_k):
         return [suggestion]
 
     monkeypatch.setattr(kiosk_config, "CURRENCY_SYMBOL", "$")
     monkeypatch.setattr(
-        mcp_server, "_svc", lambda: SimpleNamespace(get_upsell_suggestions=fake_suggestions)
+        mcp_server, "_svc", lambda: SimpleNamespace(offer_for_added=fake_suggestions)
     )
 
-    result = asyncio.run(mcp_server._attach_upsell({"items": [{"product_id": "BURGER-001"}]}))
+    result = asyncio.run(mcp_server._attach_upsell({"items": [{"product_id": "BURGER-001"}]}, ["BURGER-001"]))
 
     assert result["upsell_suggestions"][0]["display"] == "Fountain Drink, Medium ($1.79)"
 
@@ -77,15 +77,15 @@ def test_upsell_display_keeps_two_decimals(monkeypatch) -> None:
         model_dump=lambda: {"product": {"name": "Ranger Fries, Medium", "price": 2.5}}
     )
 
-    async def fake_suggestions(_request):
+    async def fake_suggestions(*_a, **_k):
         return [suggestion]
 
     monkeypatch.setattr(kiosk_config, "CURRENCY_SYMBOL", "$")
     monkeypatch.setattr(
-        mcp_server, "_svc", lambda: SimpleNamespace(get_upsell_suggestions=fake_suggestions)
+        mcp_server, "_svc", lambda: SimpleNamespace(offer_for_added=fake_suggestions)
     )
 
-    result = asyncio.run(mcp_server._attach_upsell({"items": [{"product_id": "BURGER-001"}]}))
+    result = asyncio.run(mcp_server._attach_upsell({"items": [{"product_id": "BURGER-001"}]}, ["BURGER-001"]))
 
     assert result["upsell_suggestions"][0]["display"] == "Ranger Fries, Medium ($2.50)"
 
