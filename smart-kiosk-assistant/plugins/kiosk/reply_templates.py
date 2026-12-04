@@ -157,6 +157,14 @@ def speak_catalogue(payload: Any) -> str | None:
         isinstance(e, dict) and e.get("name") and e.get("price") is not None
         for e in payload
     ):
+        # One category browsed: one short line naming a favorite, and the
+        # screen shows the rest (same reply as the category fast path; see
+        # category_answer and ordering_agent, which sets show_category).
+        categories = {e.get("category") for e in payload}
+        if len(categories) == 1 and None not in categories:
+            from plugins.kiosk import category_answer
+
+            return category_answer.compose(categories.pop(), False, payload)
         currency = domain_config.get_currency_symbol()
         parts = [f"{e['name']} ({currency}{_money(e['price'])})" for e in payload]
         tpl = domain_config.get_reply_template("product_list")
@@ -165,6 +173,29 @@ def speak_catalogue(payload: Any) -> str | None:
         return f"We have {_join_names(parts)}. Which one would you like to try?"
 
     return None
+
+
+def speak_asked_price(payload: list[Any], utterance: str) -> str | None:
+    """Answer a price question from a ``list_products`` result.
+
+    One item named in the question: "The Mango Lassi (300 ml) costs ₹89."
+    Otherwise every row with its price, as before the short category line.
+    Returns ``None`` when a row has no name or price, so the model speaks.
+    """
+    if not all(isinstance(e, dict) and e.get("name") and e.get("price") is not None for e in payload):
+        return None
+    currency = domain_config.get_currency_symbol()
+    asked = " ".join(re.findall(r"[a-z0-9]+", (utterance or "").lower()))
+
+    def _base(name: str) -> str:
+        return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", name.lower())))
+
+    named = [e for e in payload if _base(e["name"]) and f" {_base(e['name'])} " in f" {asked} "]
+    if len(named) == 1:
+        e = named[0]
+        return f"The {e['name']} costs {currency}{_money(e['price'])}."
+    parts = [f"{e['name']} ({currency}{_money(e['price'])})" for e in payload]
+    return f"We have {_join_names(parts)}. Which one would you like to try?"
 
 
 def speak_order_mutation(payload: dict[str, Any]) -> str | None:
@@ -561,6 +592,13 @@ def speak(tool_name: str, raw_result: Any, utterance: str = "") -> str | None:
         return None
     decode = unwrap_any if tool_name in _LIST_RESULT_TOOLS else unwrap
     payload = decode(raw_result)
+    if tool_name in ("list_products", "get_popular_products") and isinstance(payload, list):
+        from plugins.kiosk import spoken_price
+
+        if spoken_price.asks_for_price(utterance):
+            # "What's the price of a Mango Lassi?" can reach list_products. The
+            # short category line has no price, so answer the price instead.
+            return speak_asked_price(payload, utterance)
     if payload is None:
         # For every other tool a null result means "no usable data, let the
         # model narrate". For get_current_order it is the answer itself:
