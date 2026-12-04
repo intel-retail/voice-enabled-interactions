@@ -108,9 +108,14 @@ async def close_http_client() -> None:
         await _HTTP_CLIENT.aclose()
         _HTTP_CLIENT = None
 
-# Sentence boundary for releasing speech to TTS early. Deliberately requires
-# whitespace-or-end after the terminator so "₹169." or "No. 2" do not split.
-_SENTENCE_RE = re.compile(r"(?<=[.!?])(?:\s+|$)")
+# Sentence boundary for releasing speech to TTS early. Requires whitespace
+# after the terminator, or the end of the text so far when the terminator
+# follows a non-digit. The text is a stream, so "$2." at its end is usually
+# the start of "$2.99": splitting there spoke "Ranger Nuggets, 6 piece ($2."
+# and, as the list grew, re-spoke every earlier item at each price (live
+# session, Ranger Burgers menu, Nov 27th, 2026: 50 s of repeated nugget
+# names). Whole-rupee prices never hit this; dollar prices do.
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|(?<=\D[.!?])$")
 
 # The two terminal directives a directive-mode generation may end with: a cart
 # mutation (<act>) or a price lookup (<check_price>). Both are parsed the same

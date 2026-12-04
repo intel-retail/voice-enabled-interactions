@@ -11,6 +11,7 @@ reverted on the next restart.
 
 products.yaml format::
 
+    currency_symbol: "₹"   # optional; read by kiosk_core.config, not here
     products:
       - product_id: BURGER-001
         name: "Crispy Veg Patty Burger"

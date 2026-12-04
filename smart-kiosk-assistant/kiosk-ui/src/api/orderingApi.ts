@@ -1,17 +1,16 @@
 import { endpoints } from '../constants';
 import type { Order, Product, UpsellSuggestion } from '../types';
+import { formatMoney, loadCurrencySymbol } from './currency';
 
-/** Format a value in Indian Rupees, dropping a trailing .0 for whole values (matches the agent's replies). */
-export const formatCurrency = (value: number | undefined): string => {
-  const rounded = Math.round((value ?? 0) * 100) / 100;
-  return `₹${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)}`;
-};
+/** Format a value with the menu's currency symbol (matches the agent's replies). */
+export const formatCurrency = (value: number | undefined): string => formatMoney(value);
 
 /** Matches the order id the agent speaks (e.g. "ORD-11"), no zero-padding. */
 export const formatOrderId = (orderId: number): string => `ORD-${orderId}`;
 
 /** Fetch the full product catalogue (restaurant menu). */
 export async function fetchMenu(): Promise<Product[]> {
+  await loadCurrencySymbol();
   try {
     const res = await fetch(endpoints.products, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return [];

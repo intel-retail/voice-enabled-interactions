@@ -127,8 +127,8 @@ def test_off_menu_addition_claim_is_replaced(reply: str) -> None:
     assert "sushi platter" in corrected.lower()
     assert "don't have" in corrected.lower()
     # Only grounded alternatives may be offered.
-    assert "Veg Crunch Wrap at 149 rupees" in corrected
-    assert "Spicy Chicken Burger at 169 rupees" in corrected
+    assert "Veg Crunch Wrap at ₹149" in corrected
+    assert "Spicy Chicken Burger at ₹169" in corrected
 
 
 def test_refusal_is_speakable_plain_text() -> None:

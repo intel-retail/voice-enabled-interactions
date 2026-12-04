@@ -3356,7 +3356,10 @@ class OrderingAgent:
             "[AGENT] Model skipped confirm_order — confirmed deterministically | "
             "session=%s order_id=%s", session_id, order_id,
         )
-        total_txt = f" The total is {int(total) if float(total).is_integer() else total} rupees." if total is not None else ""
+        total_txt = (
+            f" The total is {domain_config.get_currency_symbol()}{reply_templates._money(total)}."
+            if total is not None else ""
+        )
         return f"Your order is confirmed. Your order number is {order_id}.{total_txt} Enjoy your meal!"
 
     async def _accept_upsell(self, item_name: str, user_id: str, session_id: str) -> str:

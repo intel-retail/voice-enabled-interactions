@@ -12,6 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from kiosk_core import config
 from kiosk_core.ordering.models import (
     CreateOrderRequest,
     Order,
@@ -59,6 +60,12 @@ async def list_products(
     """Return the product catalogue, optionally filtered by category."""
     logger.info("[ORDERING-API] GET /products category=%s", category)
     return await service.list_products(category=category)
+
+
+@router.get("/menu/currency", summary="Menu currency symbol")
+async def menu_currency() -> dict[str, str]:
+    """Return the menu's currency symbol, so the UI shows the same one the kiosk speaks."""
+    return {"currency_symbol": config.CURRENCY_SYMBOL}
 
 
 @router.get("/products/{product_id}", response_model=Product, summary="Get product")

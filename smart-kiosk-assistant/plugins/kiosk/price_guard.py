@@ -81,7 +81,7 @@ _TOTAL_MENTION_RE = re.compile(
     r"\btotal\b"
     r"(?:\s+\w+){0,4}?"
     r"\s*(?:(?:'s|is|of|comes?\s+to|now|at|be|will\s+be)\s*)+"
-    r"₹?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees?)?",
+    r"[₹$€£]?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:rupees?|dollars?)?",
     re.IGNORECASE,
 )
 
