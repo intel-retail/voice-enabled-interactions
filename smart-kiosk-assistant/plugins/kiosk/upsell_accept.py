@@ -110,3 +110,38 @@ OFFER_DECLINED_REPLY = "No problem. Anything else?"
 def closes_order(message: str) -> bool:
     """True when a decline also says the whole order is finished."""
     return bool(_DONE_RE.search(message or ""))
+
+
+# ---------------------------------------------------------------------------
+# "No" to "Would you like to confirm your order?" is not "I'm done"
+# ---------------------------------------------------------------------------
+#
+# The decline-to-close path confirms the order on "No, thank you." That is
+# right after "Would you like anything else?". After "Would you like to confirm
+# your order?" (ordering_agent._UNCONFIRMED_TAIL) the same words say "don't
+# place it yet", so the order stays open. Words that say the order is finished
+# ("No, check out") still close it.
+_CONFIRM_QUESTION_RE = re.compile(
+    r"\b(?:confirm|place)\s+(?:your|the|this)\s+order\?\s*$", re.IGNORECASE
+)
+_LEADING_NO_RE = re.compile(r"^\s*(?:no|nope|nah)\b", re.IGNORECASE)
+
+CONFIRM_DECLINED_REPLY = "Okay, your order is still open. What would you like to change?"
+
+
+def asked_to_confirm(history: list[dict[str, str]] | None) -> bool:
+    """True when the last assistant turn ends by asking to confirm the order."""
+    for turn in reversed(history or []):
+        if turn.get("role") != "assistant":
+            continue
+        return bool(_CONFIRM_QUESTION_RE.search(turn.get("content") or ""))
+    return False
+
+
+def declines_confirm(message: str, history: list[dict[str, str]] | None) -> bool:
+    """True when the customer answers "no" to "Would you like to confirm your order?"."""
+    return bool(
+        _LEADING_NO_RE.match(message or "")
+        and not closes_order(message)
+        and asked_to_confirm(history)
+    )
