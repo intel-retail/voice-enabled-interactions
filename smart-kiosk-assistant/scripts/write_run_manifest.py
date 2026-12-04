@@ -99,8 +99,8 @@ def build_manifest(
         },
         "models": {
             "asr": env.get("ASR_MODEL", "distil-whisper/distil-small.en"),
-            "tts": env.get("TTS_MODEL", "kokoro"),
-            "tts_runtime": env.get("TTS_RUNTIME", "kokoro"),
+            "tts": env.get("TTS_MODEL", "phonon"),
+            "tts_runtime": env.get("TTS_RUNTIME", "phonon"),
             "tts_dtype": env.get("TTS_DTYPE", "int8"),
             "tts_speaker": env.get("TTS_SPEAKER", "af_heart"),
             "llm": env.get("OVMS_MODEL_NAME", "OpenVINO/Qwen3-4B-int8-ov"),

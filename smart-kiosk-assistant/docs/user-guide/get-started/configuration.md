@@ -378,10 +378,10 @@ so an ordinary `make up` is unaffected.
 | `ASR_DEVICE` | `${TARGET_DEVICE}` (`GPU`) | ASR final-commit device |
 | `ASR_PREVIEW_DEVICE` | `${ASR_DEVICE}` → `${TARGET_DEVICE}` | Streaming/partial ASR pool device |
 | `DIARIZATION_DEVICE` | `CPU` | Diarization device (**CPU only**) |
-| `TTS_MODEL` | `kokoro` | TTS model |
-| `TTS_RUNTIME` | `kokoro` | TTS engine/runtime |
+| `TTS_MODEL` | `phonon` | TTS model (`kokoro` also supported) |
+| `TTS_RUNTIME` | `phonon` | TTS engine/runtime (`kokoro` with `TTS_MODEL=kokoro`) |
 | `TTS_DEVICE` | `CPU` | TTS device |
-| `TTS_SPEAKER` | `af_heart` | Voice (must match the model) |
+| `TTS_SPEAKER` | `Zoey` | Voice (must match the model; `af_heart` for Kokoro) |
 | `TTS_DTYPE` | `int8` | TTS precision (**GPU requires `fp16`**) |
 | `TTS_MODEL_VARIANT` | `custom_voice` | Model variant |
 | `KIOSK_RESULTS_HOST_DIR` | `./results` | Results bind mount (set by `PROFILE`) |
@@ -413,7 +413,7 @@ runs into a single meaningless row.
 
 Because the production defaults cannot span all three devices
 (`distil-small.en` corrupts on NPU, `whisper-small`, or bigger, fails to compile on NPU,
-and Kokoro is CPU-only), the matrix pins `whisper-base` and
+and Phonon and Kokoro are CPU-only), the matrix pins `whisper-base` and
 `microsoft/speecht5_tts` on the `openvino` runtime so that **device is the only
 variable**. `baseline-production` measures the shipped configuration and should
 be compared on absolute latency only — it is *not* the `asr-gpu_tts-cpu` cell.
