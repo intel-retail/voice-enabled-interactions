@@ -22,9 +22,8 @@ function MenuCard({ item, categoryIcon }: { item: Product; categoryIcon: string 
 }
 
 interface MenuGridProps {
+  /** The categories to show: every category, or only the one the rail filters to. */
   categories: GroupedCategory[];
-  /** Called with each category's DOM node as it mounts, so CategoryRail can scroll to it. */
-  registerSection: (key: string, node: HTMLElement | null) => void;
 }
 
 /**
@@ -33,7 +32,7 @@ interface MenuGridProps {
  * controls — this screen is voice-only; customers order by tapping the Ask
  * button and speaking.
  */
-export function MenuGrid({ categories, registerSection }: MenuGridProps) {
+export function MenuGrid({ categories }: MenuGridProps) {
   if (categories.length === 0) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -45,7 +44,7 @@ export function MenuGrid({ categories, registerSection }: MenuGridProps) {
   return (
     <div className="space-y-8 p-6">
       {categories.map((cat) => (
-        <section key={cat.key} ref={(node) => registerSection(cat.key, node)} aria-label={cat.label}>
+        <section key={cat.key} aria-label={cat.label}>
           <div className="mb-3 flex items-center gap-2">
             <CategoryImage category={cat.key} fallbackEmoji={cat.icon} size={24} />
             <h2 className="text-base font-bold text-intel-dark">{cat.label}</h2>
