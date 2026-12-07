@@ -29,8 +29,9 @@ import re
 # "<name> (<currency><price>)" (see kiosk_core/ordering/mcp_server.py), and a
 # name can carry its own parentheses ("Classic French Fries (Regular)"), so
 # only the LAST parenthesised group, the one holding a number, is the price.
+# The price is optional, so an offer spoken without one is still recognized.
 _OFFER_RE = re.compile(
-    r"Would you also like (?P<name>.+?)\s*\([^()\d]{0,4}\d[\d.,]*\)\?\s*$",
+    r"Would you also like (?P<name>.+?)(?:\s*\([^()\d]{0,4}\d[\d.,]*\))?\?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -79,3 +80,68 @@ def offered_item(history: list[dict[str, str]] | None) -> str | None:
 def is_acceptance(message: str) -> bool:
     """Return True when the whole utterance accepts an offer and says nothing else."""
     return bool(message and _ACCEPT_RE.match(message) and _HAS_YES_RE.search(message))
+
+
+# ---------------------------------------------------------------------------
+# A decline of the offer is not "I'm done"
+# ---------------------------------------------------------------------------
+#
+# ``OrderingAgent.chat`` confirms the order on a whole-utterance decline
+# ("No, thank you."), which is right after "Would you like anything else?".
+# After "Would you also like Ranger Onion Rings?" the same words only turn down
+# the onion rings. Live session, Nov 27th, 2026: the customer said "No, thank
+# you." to the offer, the kiosk confirmed the order, and "It wasn't actually
+# done" then failed with no open order.
+#
+# A cashier says "No problem. Anything else?" and closes on the next "no".
+# Words that say the whole order is finished still close at once: "No thanks,
+# that's all."
+_DONE_RE = re.compile(
+    r"\bthat'?s\s+(?:all|it|everything)\b|\bthat(?:'?ll|\s+will)\s+(?:be\s+all|do)\b|"
+    r"\bthat\s+does\s+it\b|"
+    r"\bnothing\s+(?:else|more)\b|\b(?:i'?m|we'?re|all)\s+(?:all\s+)?(?:done|set)\b|"
+    r"\b(?:check\s*out|confirm|place\s+(?:the\s+|my\s+)?order)\b",
+    re.IGNORECASE,
+)
+
+OFFER_DECLINED_REPLY = "No problem. Anything else?"
+
+
+def closes_order(message: str) -> bool:
+    """True when a decline also says the whole order is finished."""
+    return bool(_DONE_RE.search(message or ""))
+
+
+# ---------------------------------------------------------------------------
+# "No" to "Would you like to confirm your order?" is not "I'm done"
+# ---------------------------------------------------------------------------
+#
+# The decline-to-close path confirms the order on "No, thank you." That is
+# right after "Would you like anything else?". After "Would you like to confirm
+# your order?" (ordering_agent._UNCONFIRMED_TAIL) the same words say "don't
+# place it yet", so the order stays open. Words that say the order is finished
+# ("No, check out") still close it.
+_CONFIRM_QUESTION_RE = re.compile(
+    r"\b(?:confirm|place)\s+(?:your|the|this)\s+order\?\s*$", re.IGNORECASE
+)
+_LEADING_NO_RE = re.compile(r"^\s*(?:no|nope|nah)\b", re.IGNORECASE)
+
+CONFIRM_DECLINED_REPLY = "Okay, your order is still open. What would you like to change?"
+
+
+def asked_to_confirm(history: list[dict[str, str]] | None) -> bool:
+    """True when the last assistant turn ends by asking to confirm the order."""
+    for turn in reversed(history or []):
+        if turn.get("role") != "assistant":
+            continue
+        return bool(_CONFIRM_QUESTION_RE.search(turn.get("content") or ""))
+    return False
+
+
+def declines_confirm(message: str, history: list[dict[str, str]] | None) -> bool:
+    """True when the customer answers "no" to "Would you like to confirm your order?"."""
+    return bool(
+        _LEADING_NO_RE.match(message or "")
+        and not closes_order(message)
+        and asked_to_confirm(history)
+    )
