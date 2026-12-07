@@ -105,7 +105,50 @@ def match(utterance: str) -> tuple[str, bool] | None:
     m = _PHRASE_RE.match(text)
     if m:
         return _PHRASE_CATEGORY[" ".join(m.group("phrase").lower().split())], False
-    return None
+    return _match_last_question(text)
+
+
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+_ANY_CAT_RE = re.compile(r"\b" + _CAT + r"\b", re.IGNORECASE)
+
+
+def _match_last_question(text: str) -> tuple[str, bool] | None:
+    """Match "Actually, I think I'd like a pizza. What kind of pizzas do you have?".
+
+    The last sentence must be a plain category question, and every earlier
+    sentence may name only that same category. "I'd like a burger. What drinks
+    do you have?" carries an order for another category, so it falls through
+    to the full path and the burger is not lost.
+    """
+    sentences = [x for x in _SENTENCE_RE.split(text) if x.strip()]
+    if len(sentences) < 2:
+        return None
+    hit = None
+    for pattern in _PATTERNS:
+        m = pattern.match(sentences[-1])
+        if m:
+            hit = (_CATEGORY_WORDS[m.group("cat").lower()], bool(m.groupdict().get("veg")))
+            break
+    if hit is None:
+        return None
+    for earlier in sentences[:-1]:
+        named = {_CATEGORY_WORDS[w.lower()] for w in _ANY_CAT_RE.findall(earlier)}
+        if named - {hit[0]}:
+            return None
+        # Only lead-in words and the category word may remain. Anything else
+        # may be an item name ("I want a Classic Chicken Burger"), so the full
+        # path handles the turn.
+        rest = _ANY_CAT_RE.sub(" ", earlier.lower().replace("’", "'"))
+        if any(w not in _LEAD_IN_WORDS for w in re.findall(r"[a-z']+", rest)):
+            return None
+    return hit
+
+
+_LEAD_IN_WORDS = frozenset(
+    "actually i think i'd i'll i'm im would like want wanted a an some maybe um uh so okay ok well "
+    "hmm hi hey hello there let me see guess kind of sort type the in mood for please now thinking "
+    "was really just yeah yes no oh".split()
+)
 
 
 _CATALOGUE: dict[str, list[dict[str, Any]]] | None = None
