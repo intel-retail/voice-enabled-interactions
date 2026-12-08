@@ -335,7 +335,7 @@ help: ## Show this help message
 	@echo "$(YELLOW)Device-combination benchmarking:$(NC)"
 	@echo "  make list-profiles        List available device profiles (ASR/TTS/LLM combinations)"
 	@echo "  make validate-profile     Pre-flight check a profile (PROFILE=<name>), no bring-up"
-	@echo "  make benchmark-matrix     Run every profile sequentially, then compare"
+	@echo "  make benchmark-matrix     Run every valid profile sequentially, then compare (skips known-bad cells)"
 	@echo "  make compare-profiles     Rebuild results/matrix_summary.csv from existing runs"
 	@echo ""
 	@echo "$(YELLOW)Development:$(NC)"
@@ -971,6 +971,13 @@ V2V_RUNS        ?= 8
 V2V_WARMUP_RUNS ?= 1
 V2V_LABEL       ?= v2v-perf-tools
 V2V_ARGS        ?=
+# Per-turn completion wait (seconds after audio/end). Measured turns keep the
+# strict 60 s; the discarded warmup gets its own, separately bounded wait
+# because it absorbs first-use model compilation (SpeechT5 on iGPU measured
+# 29-72 s per new sentence, ~100 s for warmup turn 1 on PTL and ARL). The
+# measured limit is never loosened to make a run pass.
+V2V_SESSION_TIMEOUT        ?= 60
+V2V_WARMUP_SESSION_TIMEOUT ?= 300
 # Lives inside the performance-tools submodule (benchmark-scripts/), next to
 # benchmark_order_accuracy.py, so it can bring the stack up the same way that
 # script does and chain straight into consolidate-metrics/plot-metrics below
@@ -1133,18 +1140,44 @@ benchmark: check-env validate-profile check-benchmark-env ## Run the voice-to-vo
 	@# was sent to /dev/null with `|| true`, so a warm-up that failed outright
 	@# looked identical to one that succeeded. Passing the value through means
 	@# the run manifest's "warmup_runs" now records what actually ran.
+	@#
+	@# The session-timeout flags are only passed when the pinned orchestrator
+	@# understands them, so an older performance-tools pin keeps working (with
+	@# its single 60 s wait) instead of failing on an unknown argument.
+	@#
+	@# On failure the orchestrator has already dumped diagnostics/ (pipeline
+	@# traces, sessions, container logs) before tearing the stack down. The
+	@# manifest is then marked "failed" and the hardware counters are still
+	@# consolidated -- they are the evidence for *why* it failed -- before the
+	@# target exits non-zero.
+	@if grep -q -- '--warmup_session_timeout' $(_V2V_PERF_TOOLS)/benchmark_smart_kiosk_v2v.py; then \
+		timeouts="--session_timeout $(V2V_SESSION_TIMEOUT) --warmup_session_timeout $(V2V_WARMUP_SESSION_TIMEOUT)"; \
+	else \
+		echo "$(YELLOW)Pinned performance-tools has no --warmup_session_timeout; warmup uses the 60 s measured limit.$(NC)"; \
+		timeouts=""; \
+	fi; \
 	cd $(_V2V_PERF_TOOLS) && $(_BENCH_PY) benchmark_smart_kiosk_v2v.py \
 		--app_dir $(CURDIR) \
 		--results_dir $(CURDIR)/$(RESULTS_DIR) \
 		$(if $(V2V_SCRIPT),--script $(V2V_SCRIPT),) \
 		--runs $(V2V_RUNS) \
 		--warmup_runs $(V2V_WARMUP_RUNS) \
+		$$timeouts \
 		--label $(V2V_LABEL) \
-		$(V2V_ARGS)
+		$(V2V_ARGS) \
+	|| { rc=$$?; cd $(CURDIR); \
+		python3 scripts/finish_run_manifest.py --results-dir $(RESULTS_DIR) \
+			--status failed --compose-file $(COMPOSE_FILE) \
+			--registry-repo "$(_DOCKER_REGISTRY)"; \
+		$(MAKE) --no-print-directory consolidate-metrics \
+			|| echo "$(YELLOW)consolidate-metrics failed after a failed run$(NC)"; \
+		echo "$(RED)Benchmark failed (exit $$rc). Diagnostics: $(RESULTS_DIR)/diagnostics/$(NC)"; \
+		exit $$rc; }
 	@# Only reached when the orchestrator exited 0. A manifest left reading
-	@# "started" therefore means the run died partway and the result files
-	@# beside it belong to an earlier run.
-	@python3 scripts/finish_run_manifest.py --results-dir $(RESULTS_DIR)
+	@# "started" therefore means the run died before even the failure path
+	@# above could run, and the result files beside it belong to an earlier run.
+	@python3 scripts/finish_run_manifest.py --results-dir $(RESULTS_DIR) \
+		--compose-file $(COMPOSE_FILE) --registry-repo "$(_DOCKER_REGISTRY)"
 	@# The orchestrator's `make down` (called internally, in a `finally:`
 	@# block) leaves the OS-level hardware counters sitting in ./metrics/
 	@# (bind-mounted from the now-stopped metrics-collector container) --
@@ -1257,9 +1290,18 @@ plot-metrics: parse-qmassa-metrics ## Generate a CPU/GPU/NPU/memory usage graph 
 _PROFILE_DIR  = configs/benchmark-profiles
 _ALL_PROFILES = $(sort $(basename $(notdir $(wildcard $(_PROFILE_DIR)/*.env))))
 
+# Known-bad matrix cells (validate-profile rule "tts-gpu-speecht5"): every
+# TTS-on-GPU profile, since SpeechT5 is the only GPU-capable TTS engine in the
+# matrix and it cannot meet the turn deadline on the iGPU. Left out of the
+# default matrix so one known defect does not abort the whole run. Set
+# ALLOW_KNOWN_BAD_PROFILE=true to run them anyway (reproduce / verify a fix).
+ALLOW_KNOWN_BAD_PROFILE ?= false
+export ALLOW_KNOWN_BAD_PROFILE
+_KNOWN_BAD_PROFILES = $(sort $(basename $(notdir $(shell grep -lE '^TTS_DEVICE=GPU' $(_PROFILE_DIR)/*.env 2>/dev/null))))
+
 # Profiles benchmark-matrix will run, in order. Override to run a subset:
 #   make benchmark-matrix PROFILES="asr-cpu_tts-cpu asr-npu_tts-cpu"
-PROFILES ?= $(_ALL_PROFILES)
+PROFILES ?= $(if $(filter true TRUE,$(ALLOW_KNOWN_BAD_PROFILE)),$(_ALL_PROFILES),$(filter-out $(_KNOWN_BAD_PROFILES),$(_ALL_PROFILES)))
 
 list-profiles: ## List available benchmark device profiles
 	@echo "$(BLUE)Available benchmark profiles ($(_PROFILE_DIR)/):$(NC)"
@@ -1267,11 +1309,12 @@ list-profiles: ## List available benchmark device profiles
 		asr=$$(grep -E '^ASR_DEVICE=' $(_PROFILE_DIR)/$$p.env | cut -d= -f2); \
 		tts=$$(grep -E '^TTS_DEVICE=' $(_PROFILE_DIR)/$$p.env | cut -d= -f2); \
 		llm=$$(grep -E '^TARGET_DEVICE=' $(_PROFILE_DIR)/$$p.env | cut -d= -f2); \
-		printf "  %-24s ASR=%-4s TTS=%-4s LLM=%-4s\n" "$$p" "$$asr" "$$tts" "$$llm"; \
+		note=""; case " $(_KNOWN_BAD_PROFILES) " in *" $$p "*) note="  [known-bad: SpeechT5 on GPU]";; esac; \
+		printf "  %-24s ASR=%-4s TTS=%-4s LLM=%-4s%s\n" "$$p" "$$asr" "$$tts" "$$llm" "$$note"; \
 	done
 	@echo ""
 	@echo "  Run one:  make benchmark PROFILE=<name>"
-	@echo "  Run all:  make benchmark-matrix"
+	@echo "  Run all:  make benchmark-matrix   (skips known-bad; ALLOW_KNOWN_BAD_PROFILE=true to include)"
 
 # Pre-flight gate for `benchmark`. Catches impossible combinations (Kokoro on
 # GPU, distil-small.en on NPU) and -- more importantly -- silently mislabelled

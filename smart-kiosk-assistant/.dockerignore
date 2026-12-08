@@ -41,3 +41,9 @@ API_TEST_RESULTS.md
 test_streaming.py
 mic_session.py
 virtual_mic_session.py
+
+# Local env files can hold credentials (tokens, keys) -- never bake them into an
+# image. Runtime config comes from docker-compose, not from a copied .env.
+**/.env
+**/.env.*
+!**/.env.example

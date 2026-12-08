@@ -89,6 +89,16 @@ COMPACT_TOOL_DESCRIPTIONS: bool = os.getenv(
     "AGENT_COMPACT_TOOL_DESCRIPTIONS", "true"
 ).lower() in ("true", "1", "yes")
 
+# Reuse one streamable-HTTP MCP session per server for every tool call instead
+# of opening (initialize) and closing (HTTP DELETE) a session per call. The
+# per-call teardown made kiosk-core log an anyio ClosedResourceError on every
+# tool call, healthy turns included. A broken or timed-out session is dropped
+# and the next call reconnects. Set AGENT_MCP_REUSE_SESSION=false to go back to
+# one session per call.
+MCP_REUSE_SESSION: bool = os.getenv(
+    "AGENT_MCP_REUSE_SESSION", "true"
+).lower() in ("true", "1", "yes")
+
 # Retry a turn once when the model announces a lookup ("let me check that")
 # but emits no tool call, leaving the customer with no answer.
 RETRY_ON_MISSING_TOOL_CALL: bool = os.getenv(

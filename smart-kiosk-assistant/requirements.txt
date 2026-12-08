@@ -58,4 +58,4 @@ fastmcp==3.4.10
 # byte-identical to the version the benchmark submodule uses, so the two
 # cannot drift apart. Bump deliberately, and re-check the log format when
 # you do.
-git+https://github.com/intel-retail/performance-tools.git@144d3b6#subdirectory=benchmark-scripts
+git+https://github.com/intel-retail/performance-tools.git@c2a577d#subdirectory=benchmark-scripts

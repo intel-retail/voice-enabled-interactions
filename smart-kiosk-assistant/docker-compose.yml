@@ -284,7 +284,11 @@ services:
     # therefore targets /metrics instead, which this image does serve. If a
     # future image tag adds a real /health endpoint, switch the healthcheck
     # back and update the endpoint list above.
-    image: ${REGISTRY_REPO:-intel}/hl-ai-metrics-collector:${METRICS_COLLECTOR_TAG:-2026.2.0}
+    #
+    # The default tag is `latest`, matching .env.example and RELEASE_TAG on
+    # main. latest (= 2026.3.0) serves /health, but the healthcheck stays on
+    # /metrics so a pinned 2026.2.0 still passes it.
+    image: ${REGISTRY_REPO:-intel}/hl-ai-metrics-collector:${METRICS_COLLECTOR_TAG:-latest}
     container_name: metrics-collector
     privileged: true
     pid: host
@@ -635,6 +639,9 @@ services:
       # Measured: 1,627 -> 1,199 docstring tokens across the 12 kiosk tools.
       # Set AGENT_COMPACT_TOOL_DESCRIPTIONS=false to revert with a restart.
       AGENT_COMPACT_TOOL_DESCRIPTIONS: ${AGENT_COMPACT_TOOL_DESCRIPTIONS:-true}
+      # Reuse one MCP session per server instead of open/DELETE per tool call
+      # (the per-call DELETE logged ClosedResourceError on every call).
+      AGENT_MCP_REUSE_SESSION: ${AGENT_MCP_REUSE_SESSION:-true}
       # Embedding + reranker models are loaded in-process via OpenVINO at
       # startup. Both are exported by optimum-intel with dynamic (unbounded)
       # sequence-length shapes, which the NPU compiler rejects ("Missing
@@ -931,6 +938,15 @@ services:
       # must name the same model the service was started with. Same
       # profile-mismatch bug as TTS_VOICE above: parameterised, not pinned.
       KIOSK_CORE_TTS_MODEL:    ${TTS_MODEL:-kokoro}
+      # TurnTrace asr.device / tts.device lookup (GET /v1/model-info) and the
+      # playback-stall threshold. Listed so .env can override them; defaults
+      # match kiosk_core/config.py. Empty model-info URLs are derived from the
+      # analyzer/TTS URLs above, so ${VAR-} keeps an explicit empty value.
+      KIOSK_CORE_ANALYZER_MODEL_INFO_URL:      ${KIOSK_CORE_ANALYZER_MODEL_INFO_URL-}
+      KIOSK_CORE_TTS_MODEL_INFO_URL:           ${KIOSK_CORE_TTS_MODEL_INFO_URL-}
+      KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS: ${KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS:-60.0}
+      KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS:   ${KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS:-2.0}
+      KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS:  ${KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS:-150}
       # ── Pre-synthesized opener ────────────────────────────────────────
       # An ordering turn's reply is templated only after the tool returns, so
       # the model emits no prose to stream and the customer hears ~2s of

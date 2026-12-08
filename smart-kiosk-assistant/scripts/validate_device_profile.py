@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -75,6 +76,11 @@ TTS_VARIANTS: dict[str, set[str]] = {
     "qwen": {"custom_voice", "voice_design"},
     "kokoro": {"default", "custom_voice"},
 }
+
+# Known-bad matrix cells: combinations that load and run but cannot meet the
+# benchmark's per-turn deadline, so a run only measures the defect. Rejected
+# unless ALLOW_KNOWN_BAD_PROFILE=true (to reproduce the defect or verify a fix).
+ALLOW_KNOWN_BAD_VAR = "ALLOW_KNOWN_BAD_PROFILE"
 
 ASR_PROVIDER_DEVICES: dict[str, set[str]] = {
     "openvino": {"CPU", "GPU", "NPU"},
@@ -271,6 +277,10 @@ def _engine_key(model: str, runtime: str) -> tuple[str, str] | None:
     return None
 
 
+def _truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("true", "1", "yes")
+
+
 def validate(env: dict[str, str], check_hardware: bool = True) -> Report:
     """Apply every profile rule and return the collected report.
 
@@ -458,6 +468,24 @@ def validate(env: dict[str, str], check_hardware: bool = True) -> Report:
         )
     if tts_dtype not in ("int8", "int4", "fp16", "fp32"):
         rep.error("tts-dtype", f"TTS_DTYPE={tts_dtype} is not int8/int4/fp16/fp32")
+
+    # -- known-bad: SpeechT5 on iGPU -----------------------------------------
+    if key is not None and key[0] == "speecht5" and tts_dev == "GPU":
+        msg = (
+            "TTS_DEVICE=GPU with SpeechT5 is a known-bad matrix cell "
+            "(fp16, 2026.3.0-rc3). Warmup turn 1 took ~100 s on both PTL and "
+            "ARL and failed the 60 s turn deadline. Isolated on PTL: every new "
+            "sentence pays a one-time 29-72 s GPU cost, and once warm it is "
+            "still 1.1-2.7x audio length versus 0.22-0.38x for the same model "
+            "on CPU. The "
+            "startup warmup does not cover real sentences. Use TTS_DEVICE=CPU "
+            f"(or Kokoro). Set {ALLOW_KNOWN_BAD_VAR}=true only to reproduce "
+            "the defect or verify a fix."
+        )
+        if _truthy(env.get(ALLOW_KNOWN_BAD_VAR) or os.environ.get(ALLOW_KNOWN_BAD_VAR)):
+            rep.warn("tts-gpu-speecht5", msg + f" Allowed by {ALLOW_KNOWN_BAD_VAR}.")
+        else:
+            rep.error("tts-gpu-speecht5", msg)
 
     # -- hardware availability ---------------------------------------------
     requested = {
