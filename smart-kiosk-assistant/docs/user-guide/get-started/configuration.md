@@ -500,6 +500,10 @@ order, is in `Sample_data/ranger-burgers/`. See the README in that folder.
 | `KIOSK_CORE_BLOCK_DURATION_SECONDS` | `0.1` | PortAudio capture block size |
 | `KIOSK_CORE_PREROLL_SECONDS` | `0.3` | Audio buffered before speech starts |
 | `KIOSK_CORE_HTTP_TIMEOUT_SECONDS` | `120.0` | HTTP client timeout for downstream calls |
+| `KIOSK_CORE_ANALYZER_MODEL_INFO_URL` | *(derived)* | audio-analyzer model-info URL used to stamp `asr.device` on each turn trace. Empty = analyzer URL host + `/v1/model-info` |
+| `KIOSK_CORE_TTS_MODEL_INFO_URL` | *(derived)* | text-to-speech model-info URL used to stamp `tts.device` on each turn trace. Empty = TTS URL host + `/v1/model-info` |
+| `KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS` | `60.0` | How long a successful device lookup is cached |
+| `KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS` | `2.0` | Model-info request timeout; on failure the trace records `UNKNOWN` |
 
 ### Kiosk UI runtime mode {#kiosk_ui_mode}
 

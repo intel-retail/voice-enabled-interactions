@@ -24,15 +24,26 @@ LLM (`ovms-llm`) is pinned to **GPU** in every profile, as required.
 | Profile | ASR | TTS | LLM |
 |---|---|---|---|
 | `asr-cpu_tts-cpu` | CPU | CPU | GPU |
-| `asr-cpu_tts-gpu` | CPU | GPU | GPU |
+| `asr-cpu_tts-gpu` ⚠ | CPU | GPU | GPU |
 | `asr-cpu_tts-npu` | CPU | NPU | GPU |
 | `asr-gpu_tts-cpu` | GPU | CPU | GPU |
-| `asr-gpu_tts-gpu` | GPU | GPU | GPU |
+| `asr-gpu_tts-gpu` ⚠ | GPU | GPU | GPU |
 | `asr-gpu_tts-npu` | GPU | NPU | GPU |
 | `asr-npu_tts-cpu` | NPU | CPU | GPU |
-| `asr-npu_tts-gpu` | NPU | GPU | GPU |
+| `asr-npu_tts-gpu` ⚠ | NPU | GPU | GPU |
 | `asr-npu_tts-npu` | NPU | NPU | GPU |
 | `baseline-production` | GPU | CPU | GPU | *(not a matrix cell — see below)* |
+
+⚠ **Known-bad cell: TTS on GPU (SpeechT5).** `make validate-profile` rejects
+these profiles (rule `tts-gpu-speecht5`) and `make benchmark-matrix` leaves
+them out by default. On 2026.3.0-rc3 (fp16), warmup turn 1 took ~100 s on both
+PTL and ARL and failed the 60 s turn deadline. Isolated on PTL with only the
+TTS container running: each new sentence pays a one-time 29-72 s GPU cost, and
+once warm SpeechT5 on the iGPU is still 1.1-2.7× audio length versus
+0.22-0.38× for the same model on CPU. Production (Kokoro on CPU) is not
+affected. Set `ALLOW_KNOWN_BAD_PROFILE=true` only to reproduce the defect or
+to verify a fix, e.g.
+`make benchmark PROFILE=asr-cpu_tts-gpu ALLOW_KNOWN_BAD_PROFILE=true`.
 
 ---
 
@@ -106,6 +117,8 @@ match its group.
 **TTS on GPU** — `TTS_DTYPE=fp16` is mandatory. `int8` on this iGPU measured
 **281 s first call / 8.7 s steady-state** versus **0.92 s on CPU**. `int4`
 produces noise. Validation rejects `GPU`+`int8`.
+SpeechT5 on GPU is additionally rejected as a known-bad cell (see the matrix
+above) until the GPU path is fixed.
 
 ---
 
@@ -155,7 +168,8 @@ make benchmark PROFILE=asr-npu_tts-cpu V2V_RUNS=3 QUEUE=true
 ```
 results/<profile>/
 ├── profile.env               exact resolved config (provenance)
-├── run_manifest.json         devices, image tags, git SHA, host capabilities
+├── run_manifest.json         devices, image digests, git SHA, host capabilities, status
+├── diagnostics/              failed runs only: traces, sessions, logs before teardown
 ├── smart_kiosk_v2v_results_*.json
 ├── consolidated_metrics.csv  hardware counters for this profile only
 └── plot_metrics.png

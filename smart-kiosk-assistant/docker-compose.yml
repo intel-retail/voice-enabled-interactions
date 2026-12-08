@@ -101,7 +101,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/rtsp-streamer:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/rtsp-streamer:${RELEASE_TAG:-2026.3.0}
     container_name: rtsp-streamer
     # Gated behind the `queue` compose profile (container-layer flag), same
     # pattern as identity-service — ON by default via the Makefile's `up`
@@ -177,7 +177,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/queue-service:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/queue-service:${RELEASE_TAG:-2026.3.0}
     container_name: queue-service
     # Gated behind the `queue` compose profile — see rtsp-streamer above for
     # the full rationale (ON by default; `make up QUEUE=false` disables it).
@@ -331,7 +331,7 @@ services:
     # docs/user-guide/get-started/build-from-source.md); it is NOT built from this repo. Build the image once from that repo
     # (`docker compose build` there) or pull it with REGISTRY=true, then it is
     # reused via the image: tag below.
-    image: ${REGISTRY_REPO:-intel}/audio-analyzer:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/audio-analyzer:${RELEASE_TAG:-2026.3.0}
     container_name: audio-analyzer
     # Hardcoded to match the image's baked-in app user and the
     # ownership of the named volumes. Do not change.
@@ -469,7 +469,7 @@ services:
     # docs/user-guide/get-started/build-from-source.md); it is NOT built from this repo. Build
     # the image once from that repo (`docker compose build` there) or pull it
     # with REGISTRY=true, then it is reused via the image: tag below.
-    image: ${REGISTRY_REPO:-intel}/text-to-speech:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/text-to-speech:${RELEASE_TAG:-2026.3.0}
     container_name: text-to-speech
     user: "1000:1000"
     ports:
@@ -580,7 +580,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/rag-service:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/rag-service:${RELEASE_TAG:-2026.3.0}
     container_name: rag-service
     # Hardcoded to match the image's baked-in app user and the
     # ownership of the named volumes. Do not change.
@@ -635,6 +635,9 @@ services:
       # Measured: 1,627 -> 1,199 docstring tokens across the 12 kiosk tools.
       # Set AGENT_COMPACT_TOOL_DESCRIPTIONS=false to revert with a restart.
       AGENT_COMPACT_TOOL_DESCRIPTIONS: ${AGENT_COMPACT_TOOL_DESCRIPTIONS:-true}
+      # Reuse one MCP session per server instead of open/DELETE per tool call
+      # (the per-call DELETE logged ClosedResourceError on every call).
+      AGENT_MCP_REUSE_SESSION: ${AGENT_MCP_REUSE_SESSION:-true}
       # Embedding + reranker models are loaded in-process via OpenVINO at
       # startup. Both are exported by optimum-intel with dynamic (unbounded)
       # sequence-length shapes, which the NPU compiler rejects ("Missing
@@ -876,7 +879,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/kiosk-core:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/kiosk-core:${RELEASE_TAG:-2026.3.0}
     container_name: kiosk-core
     user: "1000:1000"
     ports:
@@ -931,6 +934,15 @@ services:
       # must name the same model the service was started with. Same
       # profile-mismatch bug as TTS_VOICE above: parameterised, not pinned.
       KIOSK_CORE_TTS_MODEL:    ${TTS_MODEL:-kokoro}
+      # TurnTrace asr.device / tts.device lookup (GET /v1/model-info) and the
+      # playback-stall threshold. Listed so .env can override them; defaults
+      # match kiosk_core/config.py. Empty model-info URLs are derived from the
+      # analyzer/TTS URLs above, so ${VAR-} keeps an explicit empty value.
+      KIOSK_CORE_ANALYZER_MODEL_INFO_URL:      ${KIOSK_CORE_ANALYZER_MODEL_INFO_URL-}
+      KIOSK_CORE_TTS_MODEL_INFO_URL:           ${KIOSK_CORE_TTS_MODEL_INFO_URL-}
+      KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS: ${KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS:-60.0}
+      KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS:   ${KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS:-2.0}
+      KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS:  ${KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS:-150}
       # ── Pre-synthesized opener ────────────────────────────────────────
       # An ordering turn's reply is templated only after the tool returns, so
       # the model emits no prose to stream and the customer hears ~2s of
@@ -1199,7 +1211,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/identity-service:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/identity-service:${RELEASE_TAG:-2026.3.0}
     container_name: identity-service
     profiles: ["identity"]
     user: "1000:1000"
@@ -1261,7 +1273,7 @@ services:
       # Dockerfile and they are not baked into the image.
       args:
         <<: *egress-proxy
-    image: ${REGISTRY_REPO:-intel}/kiosk-ui:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/kiosk-ui:${RELEASE_TAG:-2026.3.0}
     container_name: kiosk-ui
     ports:
       - "7860:7860"
@@ -1283,7 +1295,7 @@ services:
   # so the two screens can never drift out of sync with each other's backend
   # wiring. No separate build context or Dockerfile.
   kiosk-ui-customer:
-    image: ${REGISTRY_REPO:-intel}/kiosk-ui:${RELEASE_TAG:-2026.3.0-rc3}
+    image: ${REGISTRY_REPO:-intel}/kiosk-ui:${RELEASE_TAG:-2026.3.0}
     container_name: kiosk-ui-customer
     ports:
       - "7861:7860"

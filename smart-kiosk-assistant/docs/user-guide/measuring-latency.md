@@ -59,6 +59,31 @@ Quote `voice_to_voice_answer_ms` when comparing pipeline changes. Quote
 Disable the opener with `KIOSK_CORE_OPENER_ENABLED=false` to measure the
 pipeline alone.
 
+## Playback stalls
+
+Voice-to-voice only times the first sound. A reply that opens with the
+cached opener and then goes silent for seconds before the answer still
+reports a good `voice_to_voice_ms`. The `wall.playback_stall_*` fields
+expose that dead air.
+
+kiosk-core replays every published segment, opener included, as an ideal
+client would. Each segment plays as soon as it is published, but never
+before the previous segment ends. When the next segment is published
+after the previous one finished, the gap is a stall. Gaps at or below
+`KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS` (default `150`) count as normal
+pacing.
+
+| Field | Meaning |
+| --- | --- |
+| `playback_stall_count` | Number of gaps above the threshold |
+| `playback_stall_total_ms` | Sum of those gaps |
+| `playback_stall_max_ms` | Longest single gap |
+
+All three are `null` when the turn produced no audio or a segment's
+duration could not be read. The V2V benchmark summary reports them next to
+the voice-to-voice percentiles. Browser polling (350 ms) adds further delay
+on top, so treat these figures as a lower bound.
+
 ## Host prerequisites
 
 Everything in this stack runs in Docker **except the measurement harness**,
@@ -125,6 +150,7 @@ the legacy chunked-WAV transport, which is pure stdlib. It still needs
 | `smart_kiosk_v2v_results_<ts>.json` | Full per-turn traces and percentiles |
 | `run_manifest.json` | What actually ran, and whether the run completed |
 | `measured_window.json` | First and last measured turn |
+| `diagnostics/` | Failed runs only: state captured before teardown |
 | `consolidated_metrics.csv` | Hardware counters plus aggregate latency |
 
 Report the **median and p95**, never the mean — the distribution has a
@@ -145,6 +171,56 @@ orchestrator overrides a setting, both the effective value and a
 `*_requested` value appear. `status` is `"started"` until the run
 completes successfully, so a failed run cannot be mistaken for a good one
 on the strength of leftover numbers from the previous run.
+
+If the benchmark fails, `status` is set to `"failed"` and
+`run.diagnostics_dir` points at the `diagnostics/` folder. Hardware metrics
+are still consolidated, and `make benchmark` exits with the original error
+code.
+
+Provenance fields:
+
+| Field | Meaning |
+| --- | --- |
+| `vcs.git_sha_full` / `vcs.git_describe` | Exact app checkout |
+| `vcs.source_matches_release` | Whether the checkout matches `RELEASE_TAG` (a `release-<version>` branch or matching tag). `null` for `latest`. |
+| `images` | Image ID and repo digests for every image in the compose file |
+
+A mismatch prints a warning at the start of the run. It matters because
+`rag-service` mounts `./plugins` from the checkout, so a `main` checkout run
+with release images mixes code from two versions.
+
+### Session timeouts and warm-up
+
+Each turn must finish within `V2V_SESSION_TIMEOUT` (default `60` s) after
+the end of the audio. Warm-up turns use the separate
+`V2V_WARMUP_SESSION_TIMEOUT` (default `300` s), because the first turn on a
+fresh stack can pay one-time costs, such as GPU kernel compilation, that
+measured turns must not. Measured turns keep the 60 s limit; do not raise it
+to get a pass.
+
+```bash
+make benchmark V2V_WARMUP_SESSION_TIMEOUT=600
+```
+
+The orchestrator must support `--warmup_session_timeout`; with an older
+`performance-tools` checkout both timeouts are ignored and its defaults apply.
+
+### Failure diagnostics
+
+When a warm-up or measured turn fails, the orchestrator runs
+`scripts/collect_benchmark_diagnostics.py` before tearing the stack down.
+It writes to `results/[<profile>/]diagnostics/`:
+
+| File | Contents |
+| --- | --- |
+| `reason.json` | Why the run failed, and which sources were or were not captured |
+| `pipeline_recent.json` | Last 20 turn traces |
+| `sessions.json` | Session snapshots |
+| `asr_model_info.json` / `tts_model_info.json` | Model and device actually loaded |
+| `compose_ps.txt`, `logs/<service>.log` | Container state and logs |
+
+Each source is captured independently; an unreachable service is recorded
+in `reason.json` and does not stop collection.
 
 ### `early_commit_count` — check this first
 

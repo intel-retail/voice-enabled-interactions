@@ -29,7 +29,7 @@ This release depends on **specific commits** of two other repositories.
 
 | Repository | Pinned commit | Why |
 | --- | --- | --- |
-| [`intel-retail/performance-tools`](https://github.com/intel-retail/performance-tools) | `2595194` | Provides `benchmark_smart_kiosk_v2v.py`, the voice-to-voice benchmark orchestrator, and the natural-endpointing measurement mode. Tracked as a Git **submodule**, so the commit is recorded in this repository — you do not pick it manually. |
+| [`intel-retail/performance-tools`](https://github.com/intel-retail/performance-tools) | `c2a577d` | Provides `benchmark_smart_kiosk_v2v.py`, the voice-to-voice benchmark orchestrator, and the natural-endpointing measurement mode. Tracked as a Git **submodule**, so the commit is recorded in this repository — you do not pick it manually. |
 | [`open-edge-platform/edge-ai-libraries`](https://github.com/open-edge-platform/edge-ai-libraries) | `audio-analyzer`: `dc12ac9` (`release-2026.3.0` branch)<br>`text-to-speech`: `62468e8` | Source for the `audio-analyzer` and `text-to-speech` images. You do **not** build these two services here — they are always pulled pre-built from the registry (Docker Hub `intel/audio-analyzer` and `intel/text-to-speech` by default). Both commits include everything this release relies on: `TEXT_TO_SPEECH_WORKERS`, the Kokoro TTS engine, the ASR preview pool, forwarding an empty ASR language to English-only checkpoints, and the realtime low-latency mode. The `audio-analyzer` commit also includes the speechbrain 1.1.2 fix ([open-edge-platform/edge-ai-libraries#3959](https://github.com/open-edge-platform/edge-ai-libraries/pull/3959)), without which the service fails to start when speaker diarization is enabled. |
 
 `audio-analyzer` and `text-to-speech` have **no `build:` section** in
@@ -65,7 +65,7 @@ cd voice-enabled-interactions/smart-kiosk-assistant/
 Confirm the submodule pin before building:
 
 ```bash
-git -C ../performance-tools rev-parse --short HEAD   # expect 2595194
+git -C ../performance-tools rev-parse --short HEAD   # expect c2a577d
 ```
 
 You only need an `edge-ai-libraries` checkout if you intend to rebuild
@@ -75,7 +75,7 @@ the external ASR/TTS images yourself — see
 ## Create the Environment File
 
 `.env` is not committed to the repo. `docker-compose.yml` reads
-`REGISTRY_REPO`/`RELEASE_TAG` from it and falls back to `2026.3.0-rc3` if
+`REGISTRY_REPO`/`RELEASE_TAG` from it and falls back to `2026.3.0` if
 it's missing, so create it before building:
 
 ```bash
