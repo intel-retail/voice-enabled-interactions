@@ -85,6 +85,7 @@ from agentic.tools import knowledge_lookup_tool as knowledge_tool
 from agentic.tools.knowledge_lookup_tool import knowledge_lookup
 
 from plugins.kiosk import directive_mode
+from plugins.kiosk import spoken_price
 from plugins.kiosk import reply_templates
 
 logger = logging.getLogger(__name__)
@@ -159,7 +160,16 @@ class OrderingAgentWithoutADK:
 
     # -- turn execution ----------------------------------------------------
 
-    async def chat(
+    async def chat(self, message: str, session_id: str, **kwargs: Any) -> dict[str, Any]:
+        """Run one turn; prices are spoken only when asked or as the total.
+
+        See ``spoken_price``. The turn itself is ``_chat_unfiltered``.
+        """
+        return await spoken_price.filtered_turn(
+            self._chat_unfiltered, message=message, session_id=session_id, **kwargs
+        )
+
+    async def _chat_unfiltered(
         self,
         message: str,
         session_id: str,
@@ -201,7 +211,7 @@ class OrderingAgentWithoutADK:
                 return self._result(reply=spoken, llm_calls=0, template_ms=template["ms"], templated=True)
 
         # ── 2. Order-mutation intent — one LLM call, directive_mode as-is ──
-        if not reply_templates.is_browse_intent(message):
+        if not reply_templates.is_browse_intent(message) or reply_templates.is_bare_item_order(message):
             menu_block = await directive_mode.get_menu_block()
             if menu_block:
                 try:

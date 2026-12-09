@@ -151,6 +151,13 @@ class AgentChatResponse(BaseModel):
             "the second (narration) LLM call was skipped for this turn."
         ),
     )
+    show_category: str | None = Field(
+        default=None,
+        description=(
+            "Menu category the kiosk UI should show, set when a category "
+            "question was answered with one short line."
+        ),
+    )
 
 
 def _scoped_tool_call_detail(request: AgentChatRequest, result: dict) -> list[dict]:
@@ -223,6 +230,7 @@ async def agent_chat(request: AgentChatRequest) -> AgentChatResponse:
         guard_ms=result.get("guard_ms"),
         template_ms=result.get("template_ms"),
         templated=result.get("templated", False),
+        show_category=result.get("show_category"),
     )
 
 
@@ -303,6 +311,7 @@ if BENCHMARK_ENDPOINTS_ENABLED:
             guard_ms=result.get("guard_ms"),
             template_ms=result.get("template_ms"),
             templated=result.get("templated", False),
+            show_category=result.get("show_category"),
         )
 
 

@@ -26,6 +26,8 @@ export interface SessionSnapshot {
   tts_audio_segments: TtsAudioSegment[];
   tts_errors: string[];
   error: string | null;
+  /** Menu category to show for a category question ("burgers", "beverages"). */
+  show_category?: string | null;
 }
 
 export interface StartStreamResponse {

@@ -50,15 +50,32 @@ def test_finished_sentences_allow_early_commit(transcript):
         ("Could I also have the", "dangling article"),
         ("I would like two of those and a", "dangling article after conjunction"),
         ("Give me fries,", "explicit continuation comma"),
-        # "what desserts do you have" reads finished, but the customer just as
-        # often continues ("do you have ... any milkshakes?"). The asymmetry
-        # decides it: a false positive cuts the customer off mid-order, a false
-        # negative only costs the 0.4s saving. Ambiguous tails stay incomplete.
-        ("what desserts do you have", "auxiliary that often takes an object"),
+        # "do you have ... any milkshakes?" continues after "have", so a
+        # have/has tail stays incomplete unless the question opened with its
+        # own object (see test_object_questions_ending_in_have_are_complete).
+        ("do you have", "auxiliary that often takes an object"),
+        ("Do you guys have", "auxiliary that often takes an object"),
+        ("I'll have", "auxiliary that often takes an object"),
+        ("Can I have", "auxiliary that often takes an object"),
     ],
 )
 def test_mid_thought_transcripts_keep_the_full_timeout(transcript, reason):
     assert _looks_complete(transcript, MIN_WORDS) is False, reason
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [
+        "What desserts do you have?",
+        "Which pizzas do you have?",
+        "what drinks do you have",
+        "How many calories does the Classic Chicken Burger have?",
+        "What kind of sides does it have?",
+    ],
+)
+def test_object_questions_ending_in_have_are_complete(transcript):
+    """The wh-word is the object of "have", so nothing is left to say."""
+    assert _looks_complete(transcript, MIN_WORDS) is True
 
 
 @pytest.mark.parametrize("transcript", ["", "   ", None])

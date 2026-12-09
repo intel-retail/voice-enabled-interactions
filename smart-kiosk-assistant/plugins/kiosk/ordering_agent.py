@@ -34,6 +34,8 @@ from agentic import config as agent_cfg
 from plugins.kiosk import confirm_guard
 from agentic import domain_config
 from plugins.kiosk import directive_mode
+from plugins.kiosk import spoken_price
+from plugins.kiosk import category_answer
 from plugins.kiosk import item_intent_guard
 from agentic import llm_metrics
 from plugins.kiosk import menu_guard
@@ -1653,6 +1655,28 @@ class _SentenceGate:
             self._emit(spoken)
 
 
+def _browsed_category(tool_log: list[dict[str, Any]] | None, templated: bool) -> str | None:
+    """The category to show on screen when a templated turn listed one category.
+
+    The tool path answers a browse the category matcher missed ("Actually, I
+    think I'd like a pizza. What kind of pizzas do you have?") with the same
+    short line as the fast path (reply_templates), so the screen must jump to
+    that category the same way.
+    """
+    if not templated or not tool_log:
+        return None
+    from plugins.kiosk.category_answer import _CATEGORY_WORDS
+
+    cats = {
+        _CATEGORY_WORDS.get(str(c.get("kwargs", {}).get("category")).lower().strip(),
+                            str(c.get("kwargs", {}).get("category")).lower().strip())
+        for c in tool_log
+        if c.get("tool_name") == "list_products" and c.get("kwargs", {}).get("category")
+    }
+    other = any(c.get("tool_name") != "list_products" for c in tool_log)
+    return cats.pop() if len(cats) == 1 and not other else None
+
+
 # Maps JSON-schema primitive types to Python types so ADK can build an
 # accurate function-call declaration (parameter names + types) for each MCP
 # tool. Without this, a ``**kwargs`` wrapper advertises zero parameters and the
@@ -2043,13 +2067,14 @@ After each tool result, check whether another requested action remains. Call the
 When [knowledge]…[/knowledge] is present, answer from it directly — do not call knowledge_lookup. Never read the tags or "[1]" markers aloud. Summarise in 1–2 sentences.
 
 ## Tool errors
-{"error": …, "available_products": […]} means the requested item is not available. Never say "try again". Offer the available_products alternatives by name and price.
+{"error": …, "available_products": […]} means the requested item is not available. Never say "try again". Offer the available_products alternatives by name.
 knowledge_lookup returns excerpts, not a finished answer — write the reply yourself in 1–2 sentences from those excerpts only.
 
 ## Output
 Responses are spoken aloud. Keep replies concise — under 200 characters for routine turns, longer only when listing catalogue items or confirming a completed transaction.
 Never open with "Sure!", "Of course!", or restate the question. Start with the answer.
 Only use names, prices, and transaction IDs that appeared in a tool result this turn.
+Do not say an item's price unless the customer asks what something costs; the screen shows every price. Otherwise the only amount you say is the order total.
 """.strip()
 
 _AGENT_INSTRUCTION: str = domain_config.get_agent_instruction(_CORE_FRAMEWORK)
@@ -2519,7 +2544,16 @@ class OrderingAgent:
         _mcp_fn.__annotations__ = annotations
         return _mcp_fn
 
-    async def chat(
+    async def chat(self, message: str, session_id: str, **kwargs: Any) -> dict[str, Any]:
+        """Run one turn; prices are spoken only when asked or as the total.
+
+        See ``spoken_price``. The turn itself is ``_chat_unfiltered``.
+        """
+        return await spoken_price.filtered_turn(
+            self._chat_unfiltered, message=message, session_id=session_id, **kwargs
+        )
+
+    async def _chat_unfiltered(
         self,
         message: str,
         session_id: str,
@@ -2636,6 +2670,46 @@ class OrderingAgent:
                 "streamed": "",
             }
 
+        # ── Category-question fast path ────────────────────────────────
+        # "What drinks do you have?" gets one short line naming a bestseller,
+        # and show_category tells the kiosk UI which section to show. The
+        # tool-calling path spent ~840 ms writing a list_products call and then
+        # read every item and price aloud. Plain category questions only (see
+        # category_answer.match); everything else falls through unchanged.
+        if not speculative and (reply_templates.is_browse_intent(message) or category_answer.match(message)):
+            _tpl_start = time.monotonic()
+            category_hit = await category_answer.answer(message)
+            if category_hit is not None:
+                llm_metrics.record_template((time.monotonic() - _tpl_start) * 1000)
+                template = llm_metrics.template_snapshot()
+                _speculative_ctx.reset(speculative_token)
+                _tool_call_log_ctx.reset(tool_call_log_token)
+                result = {
+                    "reply": category_hit["reply"],
+                    "tool_calls": [],
+                    "tool_call_detail": [],
+                    "llm_ms": None,
+                    "llm_ttft_ms": None,
+                    "llm_calls": 0,
+                    "retrieval_ms": None,
+                    "mcp_ms": None,
+                    "mcp_calls": 0,
+                    "guard_ms": None,
+                    "template_ms": template["ms"],
+                    "templated": True,
+                    "streamed": "",
+                    "show_category": category_hit["show_category"],
+                }
+                logger.info(
+                    "[CATEGORY] answered without the model | session=%s category=%s veg_only=%s",
+                    session_id, category_hit["show_category"], category_hit["veg_only"],
+                )
+                try:
+                    await self._record_directive_turn(user_id, session_id, history, message, result)
+                except Exception:
+                    logger.warning("[CATEGORY] could not record turn in ADK session", exc_info=True)
+                return result
+
         # ── Upsell-acceptance fast path ─────────────────────────────────
         # "Yes, please add that." right after "Would you also like <item>?"
         # adds <item>. The offer was composed in code from the last tool
@@ -2702,6 +2776,7 @@ class OrderingAgent:
             and not speculative
             and (
                 not reply_templates.is_browse_intent(message)
+                or reply_templates.is_bare_item_order(message)
                 or reply_templates.is_price_query_intent(message)
             )
         ):
@@ -3296,6 +3371,7 @@ class OrderingAgent:
             "template_ms": template["ms"],
             "templated": template["calls"] > 0,
             "streamed": streamed,
+            "show_category": _browsed_category(_tool_call_log_ctx.get(), template["calls"] > 0),
         }, pre_spoken, forwarded)
 
     async def _force_confirm(self, user_id: str, session_id: str) -> str:

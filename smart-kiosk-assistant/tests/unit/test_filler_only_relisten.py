@@ -149,6 +149,8 @@ def _isolate(monkeypatch):
     # completeness shortcut and preview flush out of the frame-count timing.
     monkeypatch.setattr(config, "DEFAULT_ENDPOINT_COMPLETE_ENABLED", False)
     monkeypatch.setattr(config, "DEFAULT_PREVIEW_FLUSH_ENABLED", False)
+    # These tests cover the mode-off commit path.
+    monkeypatch.setattr(config, "DEFAULT_ANALYZER_LOW_LATENCY_ENABLED", False)
     monkeypatch.setattr(config, "DEFAULT_SKIP_EMPTY_FINAL_FLUSH_ENABLED", False)
     monkeypatch.setattr(config, "DEFAULT_FILLER_RELISTEN_ENABLED", True)
 

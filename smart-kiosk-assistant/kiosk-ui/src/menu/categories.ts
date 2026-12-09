@@ -26,6 +26,12 @@ export const CATEGORY_META: CategoryMeta[] = [
   { key: 'sides', label: 'Sides', icon: '🍟' },
   { key: 'beverages', label: 'Beverages', icon: '🥤' },
   { key: 'desserts', label: 'Desserts', icon: '🍰' },
+  // Ranger Burgers (configs/menus/ranger-burgers)
+  { key: 'chicken', label: 'Chicken', icon: '🍗' },
+  { key: 'nuggets', label: 'Nuggets', icon: '🍗' },
+  { key: 'meals', label: 'Meals', icon: '🍱' },
+  { key: 'breakfast', label: 'Breakfast', icon: '🍳' },
+  { key: 'kids', label: 'Kids', icon: '🧒' },
 ];
 
 /** Categories shown during peak hours (fast-prep, low-queue impact). */

@@ -21,7 +21,7 @@ import pytest
 _RAG_SERVICE = str(Path(__file__).resolve().parents[2] / "rag-service")
 sys.path.append(_RAG_SERVICE)
 try:
-    from plugins.kiosk.reply_templates import is_browse_intent  # noqa: E402
+    from plugins.kiosk.reply_templates import is_bare_item_order, is_browse_intent  # noqa: E402
 finally:
     sys.path.remove(_RAG_SERVICE)
 
@@ -80,3 +80,43 @@ def test_known_false_positive_is_a_request_not_an_order():
     # not on the menu. Accepted: directive mode emits no <act> for it and
     # falls back, costing one wasted generation, never a wrong cart write.
     assert is_browse_intent("Can I get some help?") is False
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        # Two- and three-item lines from the paired set, as the ASR heard them.
+        "A classic chicken burger and French fries, please.",
+        "Two chicken teacah cathi rolls and a mango lassic.",
+        "One perry-perry chicken wrap and a fresh lime soda, please.",
+        "a Pannier-Tica burger and a chocolate brownie.",
+        "A classic chicken burger, onion rings and a mango lassie.",
+        "One Margarita Pizza, one garlic bread, and one cold coffee.",
+        "Two allutiki burgers, Perry fries and a chocolate brownie.",
+        "Double chicken tower, onion rings and two pepsis please",
+        "Um, a large fries.",
+        "And a Pepsi.",
+    ],
+)
+def test_bare_item_lists_go_to_directive_mode(utterance):
+    assert is_bare_item_order(utterance) is True
+    # is_browse_intent is unchanged: the lead-in merge and templates rely on it.
+
+
+@pytest.mark.parametrize(
+    "utterance",
+    [
+        "What desserts do you have?",
+        "A Pepsi?",
+        "Any vegetarian burgers",
+        "How much is the brownie",
+        "Do you have onion rings and fries",
+        "No thanks, that's all.",
+        "That's everything.",
+        "Yes please.",
+        "Is the paneer burger spicy",
+        "",
+    ],
+)
+def test_questions_and_replies_are_not_bare_orders(utterance):
+    assert is_bare_item_order(utterance) is False
