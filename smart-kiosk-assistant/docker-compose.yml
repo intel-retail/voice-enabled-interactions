@@ -515,6 +515,7 @@ services:
       # to it, so an inconsistent triple fails at model load, not at request
       # time. See configs/benchmark-profiles/README.md for the valid matrix.
       #
+      #   Phonon   : name=phonon,                    runtime=phonon,   CPU only
       #   Kokoro   : name=kokoro,                    runtime=kokoro,   CPU only
       #   SpeechT5 : name=microsoft/speecht5_tts,    runtime=openvino, CPU|GPU|NPU
       #   Qwen     : name=Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice,
@@ -522,8 +523,8 @@ services:
       #
       # Defaults reproduce the shipped config.yaml exactly, so an unset
       # environment behaves precisely as before this block existed.
-      TEXT_TO_SPEECH__MODELS__TTS__NAME:            ${TTS_MODEL:-kokoro}
-      TEXT_TO_SPEECH__MODELS__TTS__RUNTIME:         ${TTS_RUNTIME:-kokoro}
+      TEXT_TO_SPEECH__MODELS__TTS__NAME:            ${TTS_MODEL:-phonon}
+      TEXT_TO_SPEECH__MODELS__TTS__RUNTIME:         ${TTS_RUNTIME:-phonon}
       TEXT_TO_SPEECH__MODELS__TTS__DEVICE:          ${TTS_DEVICE:-CPU}
       # dtype is NOT cosmetic on GPU: int8 on this iGPU measured 281s first
       # call / 8.7s steady-state vs 0.92s on CPU, while fp16 is fine after
@@ -531,10 +532,10 @@ services:
       # profile.py enforces this so a bad pairing fails in seconds rather
       # than producing a plausible-but-wrong table 20 minutes later.
       TEXT_TO_SPEECH__MODELS__TTS__DTYPE:           ${TTS_DTYPE:-int8}
-      # Voice vocabularies are per-implementation and do not overlap: Kokoro
-      # wants af_heart, SpeechT5/Qwen want Ryan. Switching the model without
+      # Voice vocabularies are per-implementation and do not overlap: Phonon
+      # wants Zoey, Kokoro wants af_heart, SpeechT5/Qwen want Ryan. Switching the model without
       # switching the speaker makes every synthesis request fail validation.
-      TEXT_TO_SPEECH__MODELS__TTS__DEFAULT_SPEAKER: ${TTS_SPEAKER:-af_heart}
+      TEXT_TO_SPEECH__MODELS__TTS__DEFAULT_SPEAKER: ${TTS_SPEAKER:-Zoey}
       TEXT_TO_SPEECH__MODELS__TTS__MODEL_VARIANT:   ${TTS_MODEL_VARIANT:-custom_voice}
       # 2 uvicorn worker PROCESSES so overlapping synth calls (e.g. a
       # speculative draft's pre-synthesis running alongside the real turn's
@@ -922,15 +923,16 @@ services:
       # with TTS_SPEAKER=Ryan, so the service came up on SpeechT5 while
       # kiosk-core kept asking for a Kokoro voice and every request failed.
       # Parameterised against the same variable the service reads, so the two
-      # can no longer disagree; the default keeps the Kokoro behaviour.
-      KIOSK_CORE_TTS_VOICE:    ${TTS_SPEAKER:-af_heart}
+      # can no longer disagree. The default is now Phonon's Zoey (US female),
+      # chosen in a paired listening test against Kokoro af_heart.
+      KIOSK_CORE_TTS_VOICE:    ${TTS_SPEAKER:-Zoey}
       # kiosk_core.config.DEFAULT_TTS_MODEL falls back to "qwen-tts" when this
       # is unset. TtsClient sends whatever this resolves to as the model name
       # on every request, and the TTS backend matches by substring (e.g.
       # components/tts/kokoro/kokoro_tts.py::matches_model_name) -- so this
       # must name the same model the service was started with. Same
       # profile-mismatch bug as TTS_VOICE above: parameterised, not pinned.
-      KIOSK_CORE_TTS_MODEL:    ${TTS_MODEL:-kokoro}
+      KIOSK_CORE_TTS_MODEL:    ${TTS_MODEL:-phonon}
       # ── Pre-synthesized opener ────────────────────────────────────────
       # An ordering turn's reply is templated only after the tool returns, so
       # the model emits no prose to stream and the customer hears ~2s of

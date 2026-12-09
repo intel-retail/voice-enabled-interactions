@@ -48,6 +48,7 @@ VALID_DEVICES = {"CPU", "GPU", "NPU"}
 
 # (name-substring, runtime) -> set of devices the implementation supports.
 TTS_ENGINES: dict[tuple[str, str], set[str]] = {
+    ("phonon", "phonon"): {"CPU"},
     ("kokoro", "kokoro"): {"CPU"},
     ("speecht5", "openvino"): {"CPU", "GPU", "NPU"},
     ("speecht5", "pytorch"): {"CPU"},
@@ -56,6 +57,13 @@ TTS_ENGINES: dict[tuple[str, str], set[str]] = {
 }
 
 TTS_SPEAKERS: dict[str, set[str]] = {
+    # US and UK English voices in the gradium/phonon-voices catalog.
+    "phonon": {
+        "Zoey", "Delia", "Easton", "Everly", "Hadley", "Harper", "Juniper",
+        "Micah", "Miles", "Preston", "Russell", "Trevor", "Alfie", "Bryony",
+        "Edwin", "Elodie-Rose", "Freya", "Hugh", "Imogen", "Lottie", "Maeve",
+        "Pippa", "Spencer", "Teddy", "Toby",
+    },
     "speecht5": {
         "Ryan", "Miles", "Aaron", "Nora", "Elena", "Kabir", "Angus",
         "bdl", "jmk", "rms", "clb", "slt", "ksp", "awb",
@@ -73,6 +81,7 @@ TTS_SPEAKERS: dict[str, set[str]] = {
 TTS_VARIANTS: dict[str, set[str]] = {
     "speecht5": {"default"},
     "qwen": {"custom_voice", "voice_design"},
+    "phonon": {"default", "custom_voice"},
     "kokoro": {"default", "custom_voice"},
 }
 
@@ -291,8 +300,8 @@ def validate(env: dict[str, str], check_hardware: bool = True) -> Report:
     diar_dev = _dev(env, "DIARIZATION_DEVICE", "CPU")
 
     tts_dev = _dev(env, "TTS_DEVICE", "CPU")
-    tts_model = (env.get("TTS_MODEL") or "kokoro").strip()
-    tts_runtime = (env.get("TTS_RUNTIME") or "kokoro").strip().lower()
+    tts_model = (env.get("TTS_MODEL") or "phonon").strip()
+    tts_runtime = (env.get("TTS_RUNTIME") or "phonon").strip().lower()
     tts_dtype = (env.get("TTS_DTYPE") or "int8").strip().lower()
     tts_speaker = (env.get("TTS_SPEAKER") or "af_heart").strip()
     tts_variant = (env.get("TTS_MODEL_VARIANT") or "custom_voice").strip().lower()
@@ -403,7 +412,7 @@ def validate(env: dict[str, str], check_hardware: bool = True) -> Report:
         rep.error(
             "tts-engine",
             f"TTS_MODEL={tts_model} + TTS_RUNTIME={tts_runtime} is not a known "
-            "pair. Valid: (kokoro, kokoro), (microsoft/speecht5_tts, openvino), "
+            "pair. Valid: (phonon, phonon), (kokoro, kokoro), (microsoft/speecht5_tts, openvino), "
             "(Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice, openvino).",
         )
     else:
@@ -411,6 +420,12 @@ def validate(env: dict[str, str], check_hardware: bool = True) -> Report:
         supported = TTS_ENGINES[key]
         if tts_dev in VALID_DEVICES and tts_dev not in supported:
             detail = ""
+            if engine == "phonon":
+                detail = (
+                    " ptts runs on the CPU only (phonon_tts.py). For a TTS "
+                    "device comparison use TTS_MODEL=microsoft/speecht5_tts "
+                    "with TTS_RUNTIME=openvino."
+                )
             if engine == "kokoro":
                 detail = (
                     " kokoro-onnx uses the CPU execution provider and is not "
@@ -547,8 +562,8 @@ def main() -> int:
         },
         "models": {
             "asr": env.get("ASR_MODEL", "distil-whisper/distil-small.en"),
-            "tts": env.get("TTS_MODEL", "kokoro"),
-            "tts_runtime": env.get("TTS_RUNTIME", "kokoro"),
+            "tts": env.get("TTS_MODEL", "phonon"),
+            "tts_runtime": env.get("TTS_RUNTIME", "phonon"),
             "tts_dtype": env.get("TTS_DTYPE", "int8"),
         },
         "host": {"gpu": detect_gpu()[1], "npu": detect_npu()[1]},
