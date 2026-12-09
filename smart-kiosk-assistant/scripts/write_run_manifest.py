@@ -23,6 +23,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -47,6 +49,50 @@ def _sh(cmd: str) -> str:
         ).strip()
     except Exception:
         return ""
+
+
+def check_source_matches_release(
+    release_tag: str,
+    branches_containing_head: list[str],
+    tags_at_head: list[str],
+) -> dict:
+    """Decide whether the checkout is the source the release images came from.
+
+    Images carry no source-revision label, so this is a ref-based check: a
+    versioned ``RELEASE_TAG`` (``2026.3.0-rc3``) is expected to run from a
+    checkout reachable from ``release-2026.3.0`` or tagged with that version.
+    It matters because the stack is not image-only: rag-service mounts
+    ``./plugins`` from the checkout, so a main checkout under rc3 images runs
+    pre-release agent plugins.
+
+    Args:
+        release_tag: Image tag the stack runs at.
+        branches_containing_head: Local/remote branch names containing HEAD.
+        tags_at_head: Tags pointing at HEAD.
+
+    Returns:
+        ``{"release_tag", "expected", "matches", "detail"}`` where ``matches``
+        is None when the tag makes no claim about the source (empty/latest).
+    """
+    tag = release_tag.strip()
+    if not tag or tag == "latest":
+        return {"release_tag": tag, "expected": None, "matches": None,
+                "detail": "unversioned image tag; no source expectation"}
+    base = re.sub(r"-rc\d+$", "", tag)
+    expected = f"release-{base}"
+    on_branch = any(
+        b.split("/")[-1] == expected for b in branches_containing_head
+    )
+    on_tag = any(t.lstrip("v") in (tag, base) for t in tags_at_head)
+    matches = on_branch or on_tag
+    detail = (
+        f"HEAD is on {expected} or tagged {tag}" if matches else
+        f"RELEASE_TAG={tag} but HEAD is not reachable from {expected} and "
+        f"not tagged {tag}; mounted sources (e.g. rag-service ./plugins) may "
+        f"not match the images"
+    )
+    return {"release_tag": tag, "expected": expected, "matches": matches,
+            "detail": detail}
 
 
 def build_manifest(
@@ -140,6 +186,15 @@ def build_manifest(
         },
         "vcs": {
             "git_sha": _sh("git rev-parse --short HEAD"),
+            "git_sha_full": _sh("git rev-parse HEAD"),
+            "git_describe": _sh("git describe --tags --always --dirty"),
+            "source_matches_release": check_source_matches_release(
+                release_tag,
+                _sh(
+                    "git branch -a --contains HEAD --format='%(refname:short)'"
+                ).split(),
+                _sh("git tag --points-at HEAD").split(),
+            ),
             "git_branch": _sh("git rev-parse --abbrev-ref HEAD"),
             "git_dirty": bool(_sh("git status --porcelain")),
         },
@@ -187,8 +242,13 @@ def main() -> int:
 
     out = Path(args.results_dir)
     out.mkdir(parents=True, exist_ok=True)
+    # diagnostics/ describes one failed run; never let it outlive that run.
+    shutil.rmtree(out / "diagnostics", ignore_errors=True)
     (out / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Wrote {out / 'run_manifest.json'}")
+    source = manifest["vcs"]["source_matches_release"]
+    if source["matches"] is False:
+        print(f"WARNING: {source['detail']}", file=sys.stderr)
     return 0
 
 

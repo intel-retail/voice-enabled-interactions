@@ -373,6 +373,11 @@ class TurnResult:
     # Browser-mic-release turns only: diagnostic sub-component of
     # endpointing_delay_ms on that path.
     post_speech_gap_ms: float | None = None
+    # Dead air inside the reply after the first sound (see
+    # kiosk_core.pipeline_latency.compute_playback_stalls).
+    playback_stall_count: int | None = None
+    playback_stall_total_ms: float | None = None
+    playback_stall_max_ms: float | None = None
     # The final chunk's real ASR round-trip -- see
     # pipeline_latency.WallTimes.final_flush_wait_ms.
     final_flush_wait_ms: float | None = None
@@ -517,6 +522,9 @@ def build_summary(turns: list[TurnResult]) -> dict[str, Any]:
         "voice_to_voice_answer_ground_truth_ms",
         "endpointing_delay_ground_truth_ms",
         "processing_latency_ground_truth_ms",
+        "playback_stall_count",
+        "playback_stall_total_ms",
+        "playback_stall_max_ms",
     ]
     summary: dict[str, Any] = {
         "turns_total": len(turns),
@@ -1212,6 +1220,9 @@ def replay_fixture(
     result.first_audio_was_opener = bool(wall.get("first_audio_was_opener", False))
     result.endpoint_silence_run_ms = wall.get("endpoint_silence_run_ms")
     result.post_speech_gap_ms = wall.get("post_speech_gap_ms")
+    result.playback_stall_count = wall.get("playback_stall_count")
+    result.playback_stall_total_ms = wall.get("playback_stall_total_ms")
+    result.playback_stall_max_ms = wall.get("playback_stall_max_ms")
     result.final_flush_wait_ms = wall.get("final_flush_wait_ms")
     result.turn_total_ms = wall.get("turn_total_ms")
     result.asr_ms = asr.get("ms")
@@ -1410,7 +1421,9 @@ def main(argv: list[str] | None = None) -> int:
                     f"opener={turn.first_audio_was_opener}  "
                     f"final_flush_wait={turn.final_flush_wait_ms} ms  "
                     f"shortcut_fired={turn.endpoint_shortcut_fired}  "
-                    f"tts_first_sentence={turn.tts_ttfb_ms} ms{gt}  "
+                    f"tts_first_sentence={turn.tts_ttfb_ms} ms  "
+                    f"stalls={turn.playback_stall_count} "
+                    f"(max={turn.playback_stall_max_ms} ms){gt}  "
                     f"transcript={turn.transcript[:80]!r}"
                 )
 

@@ -221,6 +221,18 @@ DEFAULT_TTS_WORKER_CONCURRENCY = max(
     1, int(os.getenv("KIOSK_CORE_TTS_WORKER_CONCURRENCY", "2"))
 )
 
+# ── Playback-stall KPI ─────────────────────────────────────────────────────
+# A playback stall is dead air in the middle of a reply: the next TTS segment
+# was not published by the time the previous one would have finished playing
+# (ideal client: plays each segment as soon as it is published, back to back).
+# Gaps at or below this threshold are treated as normal pacing and not counted.
+# V2V only measures the first sound, so a reply that opens with the cached
+# opener and then stalls for seconds before the answer still reports a good
+# V2V; wall.playback_stall_* makes that visible.
+DEFAULT_PLAYBACK_STALL_THRESHOLD_MS = float(
+    os.getenv("KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS", "150")
+)
+
 # ── Speech normalization ───────────────────────────────────────────────────
 # The reply text/UI keep "₹169" and "8 AM" as written; speecht5 reads those
 # literally (symbol-and-digit tokens) rather than as a spoken price/time.
@@ -869,6 +881,16 @@ DEFAULT_SILERO_VAD_THRESHOLD = float(os.getenv("KIOSK_CORE_SILERO_VAD_THRESHOLD"
 # contending with the ASR/LLM/TTS pipelines' own thread pools.
 DEFAULT_SILERO_VAD_INTRA_OP_THREADS = int(os.getenv("KIOSK_CORE_SILERO_VAD_INTRA_OP_THREADS", "1"))
 DEFAULT_HTTP_TIMEOUT_SECONDS = float(os.getenv("KIOSK_CORE_HTTP_TIMEOUT_SECONDS", "300.0"))
+
+# Inference-device reporting on TurnTrace (asr.device / tts.device).
+# The device is read from each service's GET /v1/model-info. When the
+# override is empty the URL is derived from the session's analyzer/TTS URL
+# (same scheme://host:port, path /v1/model-info). A failed lookup is recorded
+# as "UNKNOWN" -- never as a guessed device.
+ANALYZER_MODEL_INFO_URL = os.getenv("KIOSK_CORE_ANALYZER_MODEL_INFO_URL", "")
+TTS_MODEL_INFO_URL = os.getenv("KIOSK_CORE_TTS_MODEL_INFO_URL", "")
+MODEL_INFO_CACHE_TTL_SECONDS = float(os.getenv("KIOSK_CORE_MODEL_INFO_CACHE_TTL_SECONDS", "60.0"))
+MODEL_INFO_TIMEOUT_SECONDS = float(os.getenv("KIOSK_CORE_MODEL_INFO_TIMEOUT_SECONDS", "2.0"))
 
 # Wake-word activation (openwakeword)
 WAKEWORD_ENABLED = os.getenv("KIOSK_CORE_WAKEWORD_ENABLED", "false").lower() not in ("false", "0", "no")

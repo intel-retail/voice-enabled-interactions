@@ -89,6 +89,12 @@ models:
     default_language: English
     models_base_path: models           # directory for downloaded/exported model assets
     use_local_cache: true              # true | false — reuse locally cached/exported models
+    # OpenVINO compile cache (CACHE_DIR) for OpenVINO backends. Lives on the
+    # text_to_speech_models volume so compiled GPU kernels survive restarts:
+    # SpeechT5 on iGPU drops from 40-75 s to ~2 s per previously seen sentence.
+    # Ignored by Kokoro and by TTS images without cache support.
+    # Override: TEXT_TO_SPEECH__MODELS__TTS__OV_CACHE_DIR ("" disables)
+    ov_cache_dir: models/ov_cache
 
 audio:
   output_format: wav                   # output audio format. Permitted values: wav
@@ -96,3 +102,15 @@ audio:
 
 pipeline:
   persist_outputs: true                # true | false — write synthesized audio + metadata to storage/<session_id>/
+
+warmup:
+  # Sentences synthesized once at startup (text-to-speech images that support
+  # warmup.sentences; older images ignore this key and warm up with one word).
+  # SpeechT5 on GPU compiles per new input shape, so these mirror real kiosk
+  # replies of varied length rather than a single word.
+  sentences:
+    - "Got it."
+    - "Sure, I can help with that."
+    - "I've added a cappuccino to your cart."
+    - "Would you like to add a pastry or a cookie to go with your drink?"
+    - "Your order total is eight dollars and fifty cents. Would you like to confirm your order?"

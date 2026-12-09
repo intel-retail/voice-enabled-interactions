@@ -88,7 +88,9 @@ async def lifespan(app: FastAPI):
                 await warmup_task
         if ORDERING_AGENT_ENABLED:
             from plugins.kiosk.directive_mode import close_http_client
+            from agentic.mcp_client import close_sessions
             await close_http_client()
+            await close_sessions()
         close_shared_pipeline()
 
 

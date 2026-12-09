@@ -79,7 +79,7 @@ class AgentSpan:
 @dataclass
 class AsrSpan:
     ms: float | None = None
-    device: str = "CPU"
+    device: str = "UNKNOWN"  # set from the service's /v1/model-info
     chunks: int = 0                # number of transcribe calls summed into ms
     final_flush_skipped: bool = False  # see config.DEFAULT_SKIP_EMPTY_FINAL_FLUSH_ENABLED
     # Transcription latency: the customer's actual last word (same anchor as
@@ -101,7 +101,7 @@ class AsrSpan:
 @dataclass
 class TtsSpan:
     ms: float | None = None
-    device: str = "CPU"
+    device: str = "UNKNOWN"  # set from the service's /v1/model-info
     segments: int = 0
     overlapped_with_agent: bool = True   # always true — TTS runs concurrently
     # TTS time to first byte: first sentence handed to the synthesiser ->
@@ -229,7 +229,50 @@ class WallTimes:
     # detector cannot be compared against another run — CI's Tier 1 tests, for
     # instance, run before the model download and therefore exercise RMS.
     vad_backend: str | None = None
+    # ── Playback continuity (see compute_playback_stalls) ────────────────
+    # Dead air inside the reply, after the first sound: number of gaps above
+    # KIOSK_CORE_PLAYBACK_STALL_THRESHOLD_MS, their sum and the longest one.
+    # None when the turn had no audio or a segment duration was unreadable.
+    playback_stall_count: int | None = None
+    playback_stall_total_ms: float | None = None
+    playback_stall_max_ms: float | None = None
 
+
+def compute_playback_stalls(
+    timeline: list[tuple[float, float | None]],
+    threshold_ms: float,
+) -> tuple[int, float, float] | None:
+    """Replay published TTS segments as an ideal client and measure stalls.
+
+    The client starts each segment as soon as it is published, but never
+    before the previous segment has finished. Whenever the next segment is
+    published after the previous one ended, the customer hears dead air; gaps
+    above *threshold_ms* count as stalls.
+
+    Args:
+        timeline: ``(published_monotonic_s, duration_s)`` per segment, in
+            playback (index) order.
+        threshold_ms: Gaps at or below this are normal pacing, not stalls.
+
+    Returns:
+        ``(count, total_ms, max_ms)``, or ``None`` when the timeline is empty
+        or any segment duration is unknown.
+    """
+    if not timeline or any(duration is None for _, duration in timeline):
+        return None
+    count, total_ms, max_ms = 0, 0.0, 0.0
+    play_end: float | None = None
+    for published, duration in timeline:
+        start = published
+        if play_end is not None:
+            gap_ms = (published - play_end) * 1000.0
+            if gap_ms > threshold_ms:
+                count += 1
+                total_ms += gap_ms
+                max_ms = max(max_ms, gap_ms)
+            start = max(published, play_end)
+        play_end = start + float(duration)
+    return count, round(total_ms, 1), round(max_ms, 1)
 
 @dataclass
 class TurnTrace:

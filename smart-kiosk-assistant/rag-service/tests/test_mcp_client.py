@@ -28,6 +28,7 @@ def _install_fake_mcp(monkeypatch, state: dict[str, Any]) -> None:
             return ("read", "write", None)
 
         async def __aexit__(self, exc_type, exc, tb) -> bool:
+            state["stream_closes"] = state.get("stream_closes", 0) + 1
             return False
 
     class _FakeSession:
@@ -42,6 +43,9 @@ def _install_fake_mcp(monkeypatch, state: dict[str, Any]) -> None:
             return False
 
         async def initialize(self) -> None:
+            delay = state.get("initialize_delay", 0.0)
+            if delay:
+                await asyncio.sleep(delay)
             state["initialized"] += 1
 
         async def list_tools(self):
@@ -157,6 +161,160 @@ def test_call_tool_returns_error_payload_on_transport_failure(monkeypatch, reset
     assert _run(mcp_client.call_tool("confirm_order", {"order_id": "ORD-1"})) == {
         "error": "MCP unavailable"
     }
+
+
+def _register_core(state: dict[str, Any], monkeypatch) -> None:
+    _install_fake_mcp(monkeypatch, state)
+    mcp_client._servers["core"] = mcp_client.MCPServerConfig(name="core", url="http://mcp.local")
+    mcp_client._tools["view_cart"] = mcp_client.MCPTool(name="view_cart", server="core")
+
+
+def _fresh_state(**extra: Any) -> dict[str, Any]:
+    state = {
+        "stream_urls": [],
+        "initialized": 0,
+        "tool_calls": [],
+        "tools": [],
+        "result_content": [SimpleNamespace(text="ok")],
+    }
+    state.update(extra)
+    return state
+
+
+def test_call_tool_reuses_one_session_across_calls(monkeypatch, reset_mcp_state) -> None:
+    """Calls share one session (no per-call initialize/DELETE), even from other tasks."""
+    monkeypatch.setattr(mcp_client.agent_cfg, "MCP_REUSE_SESSION", True)
+    state = _fresh_state()
+    _register_core(state, monkeypatch)
+
+    async def _scenario() -> list[Any]:
+        first = await mcp_client.call_tool("view_cart", {})
+        others = await asyncio.gather(
+            asyncio.create_task(mcp_client.call_tool("view_cart", {"n": 2})),
+            asyncio.create_task(mcp_client.call_tool("view_cart", {"n": 3})),
+        )
+        closes_before = state.get("stream_closes", 0)
+        await mcp_client.close_sessions()
+        return [first, *others, closes_before]
+
+    *results, closes_before = _run(_scenario())
+
+    assert all(r == {"status": "success", "result": "ok"} for r in results)
+    assert state["initialized"] == 1
+    assert state["stream_urls"] == ["http://mcp.local"]
+    assert len(state["tool_calls"]) == 3
+    assert closes_before == 0
+    assert state["stream_closes"] == 1
+
+
+def test_call_tool_reconnects_after_failure(monkeypatch, reset_mcp_state) -> None:
+    """A failed call drops the session; the next call opens a new one."""
+    monkeypatch.setattr(mcp_client.agent_cfg, "MCP_REUSE_SESSION", True)
+    state = _fresh_state(call_tool_error=RuntimeError("transport closed"))
+    _register_core(state, monkeypatch)
+
+    async def _scenario() -> tuple[Any, Any]:
+        failed = await mcp_client.call_tool("view_cart", {})
+        state["call_tool_error"] = None
+        recovered = await mcp_client.call_tool("view_cart", {})
+        await mcp_client.close_sessions()
+        return failed, recovered
+
+    failed, recovered = _run(_scenario())
+
+    assert failed == {"error": "transport closed"}
+    assert recovered == {"status": "success", "result": "ok"}
+    assert state["initialized"] == 2
+
+
+def test_reconnect_never_returns_the_closed_session(monkeypatch, reset_mcp_state) -> None:
+    """While a reconnect is pending, a concurrent get() must not see the dead session."""
+    state = _fresh_state()
+    _install_fake_mcp(monkeypatch, state)
+    holder = mcp_client._PersistentSession(
+        mcp_client.MCPServerConfig(name="core", url="http://mcp.local")
+    )
+
+    async def _scenario() -> tuple[Any, Any, Any]:
+        old = await holder.get()
+        holder._stop.set()  # owner ends while idle; _session still points at it
+        await holder._task
+        state["initialize_delay"] = 0.05
+        first = asyncio.create_task(holder.get())
+        await asyncio.sleep(0)  # let it publish the pending owner task
+        second = await holder.get()
+        new = await first
+        await holder.close()
+        return old, new, second
+
+    old, new, second = _run(_scenario())
+
+    assert second is new
+    assert second is not old
+
+
+def test_late_failure_from_superseded_session_keeps_replacement(monkeypatch, reset_mcp_state) -> None:
+    """A failure on an old session must not close the session that replaced it."""
+    state = _fresh_state()
+    _install_fake_mcp(monkeypatch, state)
+    holder = mcp_client._PersistentSession(
+        mcp_client.MCPServerConfig(name="core", url="http://mcp.local")
+    )
+
+    async def _scenario() -> tuple[Any, Any, int, Any]:
+        old = await holder.get()
+        holder.invalidate(old, "first failure")
+        replacement = await holder.get()
+        await asyncio.sleep(0)
+        closes = state.get("stream_closes", 0)
+        holder.invalidate(old, "late failure from the old session")
+        await asyncio.sleep(0)
+        current = await holder.get()
+        await holder.close()
+        return replacement, current, closes, state.get("stream_closes", 0) - 1
+
+    replacement, current, closes_before, closes_after = _run(_scenario())
+
+    assert current is replacement
+    assert closes_after == closes_before
+    assert state["initialized"] == 2
+
+
+def test_timeout_during_initialize_releases_pending_transport(monkeypatch, reset_mcp_state) -> None:
+    """A tool timing out during setup cancels the pending owner instead of leaking it."""
+    monkeypatch.setattr(mcp_client.agent_cfg, "MCP_REUSE_SESSION", True)
+    state = _fresh_state(initialize_delay=5.0)
+    _register_core(state, monkeypatch)
+    mcp_client._servers["core"].timeout = 0.05
+
+    async def _scenario() -> tuple[Any, Any]:
+        result = await mcp_client.call_tool("view_cart", {})
+        holder = mcp_client._sessions["core"]
+        await asyncio.sleep(0.01)  # let the cancelled owner unwind
+        return result, holder
+
+    result, holder = _run(_scenario())
+
+    assert result == {"error": "Tool view_cart timed out"}
+    assert holder._task is None
+    assert not holder._retiring
+    assert state.get("stream_closes", 0) == len(state["stream_urls"]) == 1
+
+
+def test_call_tool_per_call_session_when_reuse_disabled(monkeypatch, reset_mcp_state) -> None:
+    """AGENT_MCP_REUSE_SESSION=false keeps the old open/close-per-call behaviour."""
+    monkeypatch.setattr(mcp_client.agent_cfg, "MCP_REUSE_SESSION", False)
+    state = _fresh_state()
+    _register_core(state, monkeypatch)
+
+    async def _scenario() -> None:
+        await mcp_client.call_tool("view_cart", {})
+        await mcp_client.call_tool("view_cart", {})
+
+    _run(_scenario())
+
+    assert state["initialized"] == 2
+    assert state["stream_closes"] == 2
 
 
 # ---------------------------------------------------------------------------
