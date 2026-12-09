@@ -5,6 +5,10 @@
 
 restaurant_name: "QuickBite Express"
 
+# Symbol kiosk-core puts in front of the prices it writes itself (upsell offers).
+# Keep it equal to currency_symbol in ../rag-service/reply_templates.yaml.
+currency_symbol: "₹"
+
 products:
   # ── Burgers ─────────────────────────────────────────────────────────
   - product_id: BURGER-VEG-001

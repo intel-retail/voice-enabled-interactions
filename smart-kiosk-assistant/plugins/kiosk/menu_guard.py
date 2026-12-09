@@ -437,9 +437,10 @@ def _format_price(price: Any) -> str:
 def _format_alternatives(alternatives: list[dict[str, Any]]) -> str:
     """Render up to three grounded alternatives as a spoken list."""
     parts: list[str] = []
+    currency = domain_config.get_currency_symbol()
     for product in alternatives[:_MAX_ALTERNATIVES]:
         price = _format_price(product.get("price"))
-        parts.append(f"{product['name']} at {price} rupees" if price else str(product["name"]))
+        parts.append(f"{product['name']} at {currency}{price}" if price else str(product["name"]))
     if len(parts) <= 1:
         return "".join(parts)
     return f"{', '.join(parts[:-1])} and {parts[-1]}"

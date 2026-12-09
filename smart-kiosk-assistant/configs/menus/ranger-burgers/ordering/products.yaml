@@ -9,6 +9,10 @@
 
 restaurant_name: "Ranger Burgers"
 
+# Symbol kiosk-core puts in front of the prices it writes itself (upsell offers).
+# Keep it equal to currency_symbol in ../rag-service/reply_templates.yaml.
+currency_symbol: "$"
+
 products:
   # -- burgers -----------------------------------------------------
   - product_id: BURGER-001

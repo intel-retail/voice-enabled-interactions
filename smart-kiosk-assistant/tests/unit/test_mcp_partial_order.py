@@ -104,6 +104,12 @@ class _FakeService:
     async def get_upsell_suggestions(self, *a, **k):
         return []
 
+    async def offer_for_added(self, *a, **k):
+        return []
+
+    def forget_upsell(self, order_id):
+        pass
+
 
 @pytest.fixture
 def svc(monkeypatch):

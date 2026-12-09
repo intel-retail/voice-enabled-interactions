@@ -18,6 +18,7 @@ export const endpoints = {
     `/api/v1/sessions/${sid}/audio/${encodeURIComponent(filename)}`,
   // ordering
   products: '/api/v1/products',
+  menuCurrency: '/api/v1/menu/currency',
   order: (orderId: number) => `/api/v1/orders/${orderId}`,
   currentOrder: (userId: string) =>
     `/api/v1/users/${encodeURIComponent(userId)}/orders/current`,

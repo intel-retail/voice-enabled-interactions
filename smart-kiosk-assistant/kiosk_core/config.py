@@ -1074,6 +1074,29 @@ PRODUCTS_YAML_PATH = os.getenv(
     "KIOSK_CORE_PRODUCTS_YAML",
     "./configs/ordering/products.yaml",
 )
+
+
+def _load_currency_symbol(products_yaml_path: str) -> str:
+    """Return the menu's ``currency_symbol`` from products.yaml, or ``"₹"``.
+
+    The symbol goes in front of prices kiosk-core writes itself, such as the
+    upsell offer "Fountain Drink, Medium ($1.79)". rag-service reads the same
+    symbol from the menu's ``reply_templates.yaml``. A menu without the key,
+    or an unreadable file, keeps the original ``"₹"``.
+    """
+    try:
+        import yaml
+
+        with open(products_yaml_path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        symbol = data.get("currency_symbol") if isinstance(data, dict) else None
+        return str(symbol) if symbol else "₹"
+    except Exception:  # noqa: BLE001 - a missing seed file must not break startup
+        return "₹"
+
+
+CURRENCY_SYMBOL = _load_currency_symbol(PRODUCTS_YAML_PATH)
+
 UPSELL_RULES_YAML_PATH = os.getenv(
     "KIOSK_CORE_UPSELL_RULES_YAML",
     "./configs/ordering/upsell_rules.yaml",
@@ -1083,6 +1106,10 @@ UPSELL_RULES_YAML_PATH = os.getenv(
 # (~350 ms of LLM decode on Panther Lake iGPU), so this directly trades upsell
 # breadth against spoken-reply latency.  1 keeps the turn inside the 3-4 s SLA.
 UPSELL_MAX_SUGGESTIONS = int(os.getenv("KIOSK_CORE_UPSELL_MAX_SUGGESTIONS", "1"))
+# Upsell offers on one order. A cashier asks once ("fries with that?"), not on
+# every item; see UpsellLedger in kiosk_core/ordering/upsell.py. 0 turns
+# offers off for every order.
+UPSELL_MAX_PER_ORDER = int(os.getenv("KIOSK_CORE_UPSELL_MAX_PER_ORDER", "1"))
 
 # ── Identity / biometric authentication feature ──────────────────────────────
 # Master switch for the multimodal (face + voice) identity subsystem.  When

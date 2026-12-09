@@ -26,6 +26,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
+from kiosk_core import config as kiosk_config
 from kiosk_core.config import DEFAULT_LIST_PRODUCTS_SUMMARY, UPSELL_MAX_SUGGESTIONS
 
 logger = logging.getLogger(__name__)
@@ -97,27 +98,33 @@ def _normalise_category(category: str | None) -> str | None:
     return _CATEGORY_SYNONYMS.get(cleaned, cleaned)
 
 
-async def _attach_upsell(order_result: dict[str, Any]) -> dict[str, Any]:
-    """Attach rule-based upsell suggestions to an order result in-place.
+async def _attach_upsell(
+    order_result: dict[str, Any],
+    added_product_ids: list[str] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Attach the upsell offer, if any, to an order result in place.
 
-    Computes suggestions deterministically from the products currently in the
-    order so the agent always receives them with the order response — rather
-    than depending on the LLM to make a separate get_upsell_suggestions call,
-    which it does inconsistently. Returns the same dict for convenience.
+    Computed in code from the order so the agent always receives it with the
+    order response, rather than depending on the LLM to make a separate
+    get_upsell_suggestions call, which it does inconsistently.
+
+    Only ``added_product_ids`` (what this call added) trigger an offer, and an
+    order gets one offer at most, never the same kind twice. Fed the whole
+    cart, the rules offered something on every add (see ``UpsellLedger``).
+    Returns the same dict for convenience.
     """
-    from kiosk_core.ordering.models import UpsellRequest
-
-    product_ids = [
+    cart_ids = [
         it.get("product_id")
         for it in order_result.get("items", [])
         if it.get("product_id")
     ]
-    if not product_ids:
+    if not cart_ids or not added_product_ids:
         order_result["upsell_suggestions"] = []
         return order_result
     try:
-        suggestions = await _svc().get_upsell_suggestions(
-            UpsellRequest(product_ids=product_ids)
+        suggestions = await _svc().offer_for_added(
+            order_result.get("order_id"), added_product_ids, cart_ids, dry_run=dry_run
         )
         # Pre-format a ready-to-speak display string per suggestion so the LLM
         # echoes the exact name and price verbatim instead of hallucinating
@@ -132,8 +139,13 @@ async def _attach_upsell(order_result: dict[str, Any]) -> dict[str, Any]:
             prod = item.get("product", {})
             name = prod.get("name", "")
             price = prod.get("price")
-            price_int = int(price) if price is not None and float(price).is_integer() else price
-            item["display"] = f"{name} (₹{price_int})" if name else ""
+            if price is None:
+                price_txt = ""
+            elif float(price).is_integer():
+                price_txt = str(int(price))
+            else:
+                price_txt = f"{float(price):.2f}"
+            item["display"] = f"{name} ({kiosk_config.CURRENCY_SYMBOL}{price_txt})" if name else ""
             formatted.append(item)
         order_result["upsell_suggestions"] = formatted
         logger.info(
@@ -629,7 +641,9 @@ async def place_order(
             "[MCP-SERVER] %splace_order user=%s order_id=%d total=%.2f",
             "[DRY-RUN] " if dry_run else "", user_id, order.order_id, order.total,
         )
-        result = await _attach_upsell(order.model_dump(mode="json"))
+        result = await _attach_upsell(
+            order.model_dump(mode="json"), [i["product_id"] for i in resolved], dry_run=dry_run
+        )
         # Names of exactly what this call added, distinct from ``result["items"]``
         # (the whole cart) — lets the caller announce only the new items.
         result["just_added"] = resolved_display
@@ -697,7 +711,9 @@ async def update_order(
             "[MCP-SERVER] %supdate_order order_id=%d new_total=%.2f",
             "[DRY-RUN] " if dry_run else "", order_id, order.total,
         )
-        result = await _attach_upsell(order.model_dump(mode="json"))
+        result = await _attach_upsell(
+            order.model_dump(mode="json"), [i["product_id"] for i in resolved], dry_run=dry_run
+        )
         # Names of exactly what this call added, distinct from ``result["items"]``
         # (the whole cart) — lets the caller announce only the new items.
         result["just_added"] = resolved_display
@@ -808,6 +824,8 @@ async def confirm_active_order(user_id: str = "anonymous", dry_run: bool = False
             "[MCP-SERVER] %sconfirm_active_order user=%s order_id=%d total=%.2f ✓",
             "[DRY-RUN] " if dry_run else "", user_id, confirmed.order_id, confirmed.total,
         )
+        if not dry_run:
+            _svc().forget_upsell(confirmed.order_id)
         return confirmed.model_dump(mode="json")
     except ValueError as exc:
         logger.warning("[MCP-SERVER] confirm_active_order user=%s rejected: %s", user_id, exc)
@@ -959,6 +977,8 @@ async def cancel_order(user_id: str = "anonymous", dry_run: bool = False) -> dic
         }
 
     items_removed = [item.product_name for item in order.items]
+    if not dry_run:
+        _svc().forget_upsell(order.order_id)
     logger.info(
         "[MCP-SERVER] %scancel_order user=%s order_id=%d cancelled items=%s",
         "[DRY-RUN] " if dry_run else "", user_id, order.order_id, items_removed,
@@ -987,6 +1007,8 @@ async def confirm_order(order_id: int, dry_run: bool = False) -> dict[str, Any]:
             "[MCP-SERVER] %sconfirm_order order_id=%d user=%s total=%.2f ✓",
             "[DRY-RUN] " if dry_run else "", order_id, order.user_id, order.total,
         )
+        if not dry_run:
+            _svc().forget_upsell(order_id)
         return order.model_dump(mode="json")
     except ValueError as exc:
         logger.warning("[MCP-SERVER] confirm_order order_id=%d rejected: %s", order_id, exc)
