@@ -156,6 +156,7 @@ class AgentClient:
             "_mcp_calls": data.get("mcp_calls", 0),
             "_guard_ms": data.get("guard_ms"),
             "_template_ms": data.get("template_ms"),
+            "_show_category": data.get("show_category"),
         }
 
     def get_speculative_draft(
@@ -315,6 +316,7 @@ class AgentClient:
             "_mcp_calls": final.get("mcp_calls", 0),
             "_guard_ms": final.get("guard_ms"),
             "_template_ms": final.get("template_ms"),
+            "_show_category": final.get("show_category"),
         }
 
 

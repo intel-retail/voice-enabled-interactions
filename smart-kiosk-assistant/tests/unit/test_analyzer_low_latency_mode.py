@@ -4,8 +4,8 @@ With the mode in effect, the analyzer answers the final commit from its last
 full preview, so kiosk-core sends no intermediate (adaptive-pause or
 chunk-cap) commit: one would land within a few ms and clear the preview text
 the endpoint check is still reading. That change must only happen once the
-analyzer has confirmed the mode. An analyzer without it (the pinned
-edge-ai-libraries build) ignores the request, and the kiosk must then keep
+analyzer has confirmed the mode. An analyzer without it (builds older than
+edge-ai-libraries 62468e8) ignores the request, and the kiosk must then keep
 today's commits, or it would lose both the adaptive-pause commit and the
 full preview. See config.DEFAULT_ANALYZER_LOW_LATENCY_ENABLED.
 
@@ -37,6 +37,7 @@ class _FakeRealtimeClient:
         self.cached_text = cached_text
         self.commits: list[bool] = []
         self.frames: list[dict] = []
+        self.previews = 0
 
     def is_alive(self) -> bool:
         return True
@@ -49,6 +50,9 @@ class _FakeRealtimeClient:
 
     def commit(self, wait: bool = False, timeout: float = 0.0) -> None:
         self.commits.append(wait)
+
+    def preview(self) -> None:
+        self.previews += 1
 
 
 class _StrictFrameClient(_FakeRealtimeClient):
@@ -107,6 +111,9 @@ class TestIntermediateCommit:
         session._flush_chunk(_speech_chunk(), is_final=False)
 
         assert client.commits == []
+        # A fresh preview replaces the skipped commit, so the endpoint check
+        # gets text that covers the last word (preview_text_since).
+        assert client.previews == 1
         assert session.transcript_parts == []
         assert session._unconfirmed_speech_pending is True
         assert session._last_analyzer_segment_end == 0.0
@@ -177,3 +184,14 @@ class TestStreamFrame:
         session._stream_frame(np.zeros(320, dtype=np.int16), is_speech=True)
 
         assert len(client.frames) == 1
+
+
+def test_mode_is_requested_by_default(monkeypatch):
+    """With no env override the kiosk asks for the mode: the pinned analyzer has it."""
+    import importlib
+
+    monkeypatch.delenv("KIOSK_CORE_ANALYZER_LOW_LATENCY_ENABLED", raising=False)
+    try:
+        assert importlib.reload(config).DEFAULT_ANALYZER_LOW_LATENCY_ENABLED is True
+    finally:
+        importlib.reload(config)

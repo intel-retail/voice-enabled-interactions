@@ -553,11 +553,19 @@ async def _execute(
         # An add the catalogue could not resolve, or one that needs the
         # customer to choose between variants, is exactly the nuance the
         # template cannot narrate. Hand the turn back.
-        if payload.get("needs_choice") or payload.get("unavailable_message"):
-            return None, called, committed
         if not payload.get("just_added"):
             return None, called, committed
+        # kiosk-core adds the items it can resolve even when one reference is
+        # unknown (partial fulfilment), so from here the cart has changed and
+        # a fallback would add the resolved items a second time. Observed on
+        # "One Margarita Pizza, one garlic bread, and one cold coffee.": the
+        # bread and coffee were added, the pizza refused, the tool path re-ran
+        # the whole utterance and the cart ended with two of each.
         committed.append("place_order")
+        if payload.get("needs_choice"):
+            return None, called, committed
+        # An unknown item next to resolved ones: keep the turn here and let
+        # _facts_tail say which item is missing and offer the closest one.
 
     for action in (a for a in actions if a["verb"] == _REMOVE):
         payload = unwrap(await call_tool("remove_from_order", {
@@ -757,9 +765,18 @@ def _facts_tail(payload: dict[str, Any]) -> str:
     if total is None:
         return ""
     currency = domain_config.get_currency_symbol()
-    out = f"Your total is now {currency}{_money(total)}."
+    missing = [m for m in (payload.get("unavailable_items") or []) if isinstance(m, str) and m]
+    out = ""
+    if missing:
+        out = f"Sorry, we don't have {' or '.join(missing)}. "
+    out += f"Your total is now {currency}{_money(total)}."
+    closest = [p for p in (payload.get("available_products") or []) if isinstance(p, dict) and p.get("name")]
     upsell = payload.get("upsell_suggestions") or []
-    if upsell and isinstance(upsell[0], dict) and upsell[0].get("display"):
+    if missing:
+        # One question per turn: the replacement offer takes the upsell's place.
+        out += (f" Would you like the {closest[0]['name']} instead?" if closest
+                else " Would you like anything else?")
+    elif upsell and isinstance(upsell[0], dict) and upsell[0].get("display"):
         out += f" Would you also like {upsell[0]['display']}?"
     else:
         out += " Would you like anything else?"
