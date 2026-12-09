@@ -45,7 +45,9 @@ Every product name in `seed` and `expect_cart` matches a `name` in
 `knowledge-base-samples/RangerBurgers-QSR-menu.md`.
 
 Rows that use an alias (`single_alias`, and any row with an `alias` field)
-are expected to fail until kiosk-core resolves product aliases.
+depend on kiosk-core's alias matching. kiosk-core resolves a reference that
+equals an alias exactly. A row can still fail when the model turns the alias
+into a different item name before it calls `place_order`.
 
 Example rows:
 

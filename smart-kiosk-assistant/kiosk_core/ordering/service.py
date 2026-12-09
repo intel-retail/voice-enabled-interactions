@@ -11,6 +11,7 @@ import difflib
 import logging
 import re
 
+from kiosk_core import config
 from kiosk_core.ordering.db import get_db
 from kiosk_core.ordering.models import (
     CreateOrderRequest,
@@ -61,7 +62,72 @@ def _is_veg_filter(dietary: str | None) -> bool | None:
     return None
 
 
-def _resolve_against(ref: str, products: list[Product]) -> ProductResolution:
+# ---------------------------------------------------------------------------
+# Spoken aliases from products.yaml
+# ---------------------------------------------------------------------------
+# The catalogue stores one name per product ("Fountain Drink, Medium"), but
+# customers say "a medium soda". A product in products.yaml may list
+# ``aliases``. Only an exact match on a whole alias counts: aliases never take
+# part in the substring, token or difflib steps, because several are generic
+# ("fries", "shake") and would otherwise pull in the wrong size or item.
+_ALIAS_FILLER = {"a", "an", "the", "some"}
+_NUMBER_WORDS = {
+    "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+    "seven": "7", "eight": "8", "nine": "9", "ten": "10", "twenty": "20",
+}
+_alias_cache: dict[str, dict[str, set[str]]] = {}
+
+
+def _alias_key(text: str) -> str:
+    """Normalise a reference for alias lookup: drop articles, map number words."""
+    words = [_NUMBER_WORDS.get(w, w) for w in _normalize(text).split() if w not in _ALIAS_FILLER]
+    return " ".join(words)
+
+
+def _singular(key: str) -> str:
+    """Drop a plural ``s`` from each word: "medium sodas" -> "medium soda"."""
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in key.split())
+
+
+def load_aliases(products_yaml_path: str) -> dict[str, set[str]]:
+    """Return ``{alias key: {product_id, ...}}`` from products.yaml, cached per path.
+
+    A missing or unreadable file, or a menu with no ``aliases`` lists, gives an
+    empty map, so resolution is exactly what it was without aliases.
+    """
+    if products_yaml_path in _alias_cache:
+        return _alias_cache[products_yaml_path]
+    aliases: dict[str, set[str]] = {}
+    try:
+        import yaml
+
+        with open(products_yaml_path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+        for entry in data.get("products", []) or []:
+            for alias in entry.get("aliases", []) or []:
+                key = _alias_key(str(alias))
+                if key:
+                    aliases.setdefault(key, set()).add(str(entry["product_id"]))
+    except Exception as exc:  # noqa: BLE001 - aliases are optional
+        logger.warning("[SERVICE] Product aliases unavailable from %s: %s", products_yaml_path, exc)
+    if aliases:
+        logger.info("[SERVICE] Loaded %d product alias(es) from %s", len(aliases), products_yaml_path)
+    _alias_cache[products_yaml_path] = aliases
+    return aliases
+
+
+def _alias_matches(ref: str, products: list[Product], aliases: dict[str, set[str]]) -> list[Product]:
+    """Products whose alias equals ``ref`` (also tried without a plural ``s``)."""
+    if not aliases:
+        return []
+    key = _alias_key(ref)
+    ids = aliases.get(key) or aliases.get(_singular(key)) or set()
+    return [p for p in products if p.product_id in ids]
+
+
+def _resolve_against(
+    ref: str, products: list[Product], aliases: dict[str, set[str]] | None = None
+) -> ProductResolution:
     """Pure product-reference resolver: no I/O, deterministic, unit-testable.
 
     Implements the exact resolution ladder documented on
@@ -70,10 +136,14 @@ def _resolve_against(ref: str, products: list[Product]) -> ProductResolution:
     but returns an explicit :class:`ProductResolution` instead of collapsing
     "ambiguous" and "no match at all" into the same ``None``.
 
+    An exact alias match (see :func:`load_aliases`) comes right after the
+    id/name equality step. An alias shared by two products is ``AMBIGUOUS``.
+
     Args:
         ref: Free-form reference, already known non-empty by the caller.
         products: The full candidate set to match against (already fetched;
             this function does no database access).
+        aliases: ``{alias key: product ids}`` from :func:`load_aliases`.
 
     Returns:
         A ``ProductResolution`` with status ``MATCH``, ``AMBIGUOUS``, or
@@ -86,6 +156,12 @@ def _resolve_against(ref: str, products: list[Product]) -> ProductResolution:
     for p in products:
         if _normalize(p.product_id) == nref or _normalize(p.name) == nref:
             return ProductResolution(status="MATCH", product=p, confidence=1.0)
+
+    aliased = _alias_matches(ref, products, aliases or {})
+    if len(aliased) == 1:
+        return ProductResolution(status="MATCH", product=aliased[0], confidence=0.95)
+    if len(aliased) > 1:
+        return ProductResolution(status="AMBIGUOUS", candidates=aliased)
 
     contains = [p for p in products if nref in _normalize(p.name)]
     if len(contains) == 1:
@@ -250,6 +326,7 @@ class OrderingService:
         Resolution order (first match wins):
           1. exact product_id
           2. normalised product_id or name equality
+          2a. exact alias from products.yaml (``AMBIGUOUS`` if shared)
           3. unique normalised-substring match on name
           4. unique product whose name contains every query token
           5. reject as ``AMBIGUOUS`` if two or more distinct products tie on
@@ -306,7 +383,7 @@ class OrderingService:
                 return ProductResolution(status="NOT_FOUND")
             products = await repo.list_all()
 
-        return _resolve_against(ref, products)
+        return _resolve_against(ref, products, load_aliases(config.PRODUCTS_YAML_PATH))
 
     async def resolve_cart_item(self, ref: str, cart_product_ids: list[str]) -> str | None:
         """Resolve a spoken reference against the products already in a cart.
@@ -341,6 +418,10 @@ class OrderingService:
         for p in products:
             if _normalize(p.product_id) == nref or _normalize(p.name) == nref:
                 return p.product_id
+
+        aliased = _alias_matches(ref, products, load_aliases(config.PRODUCTS_YAML_PATH))
+        if len(aliased) == 1:
+            return aliased[0].product_id
 
         contains = [p for p in products if nref in _normalize(p.name)]
         if len(contains) == 1:
