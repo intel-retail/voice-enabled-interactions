@@ -268,7 +268,6 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.run_full_stack == 'true')
 
     env:
-      RELEASE_TAG: "2026.1.0"
       TARGET_DEVICE: "CPU"
       RENDER_GID: "109"
       # Disable speaker diarization — avoids gated HF model download in CI
@@ -384,11 +383,10 @@ jobs:
         # TARGET_DEVICE must be overridden here (not just via step env) because
         # the Makefile does `-include .env`, so .env.example's TARGET_DEVICE=GPU
         # default would otherwise win over the job-level TARGET_DEVICE=CPU env.
-        # RELEASE_TAG must also be overridden here for the same reason: the
-        # Makefile's `-include .env` processes .env.example's RELEASE_TAG (which
-        # can be a newer rc/dev tag) before its own `RELEASE_TAG ?= 2026.1.0`
-        # default, causing `make build` to pull non-existent rc images from
-        # Docker Hub. Appending here ensures the last assignment in .env wins.
+        # RELEASE_TAG is deliberately not overridden: .env.example and the
+        # Makefile both default to `latest`, so CI tests the same images a
+        # user gets from main. A pinned tag goes stale as soon as main's
+        # defaults move past it (e.g. TTS_RUNTIME=kokoro on a 2026.1.0 TTS).
         # RAG_EMBEDDING_DEVICE / RAG_RERANKER_DEVICE must be set to CPU too:
         # they default to GPU (decoupled from TARGET_DEVICE since NPU/GPU
         # aren't viable for these models on all hosts) and GitHub-hosted
@@ -400,7 +398,6 @@ jobs:
           echo "TARGET_DEVICE=CPU" >> .env
           echo "RAG_EMBEDDING_DEVICE=CPU" >> .env
           echo "RAG_RERANKER_DEVICE=CPU" >> .env
-          echo "RELEASE_TAG=${RELEASE_TAG}" >> .env
           # .env.example hardcodes the INT8 model name; override it to match
           # whichever quant CI_OVMS_QUANT (top of workflow) actually downloaded.
           echo "OVMS_MODEL_NAME=OpenVINO/Qwen3-4B-${CI_OVMS_QUANT}-ov" >> .env
@@ -414,7 +411,6 @@ jobs:
         # Verifies all expected images are present (TC #5) before starting the stack.
         env:
           PYTHONPATH: .
-          RELEASE_TAG: "2026.1.0"
         timeout-minutes: 5
         run: |
           python -m pytest tests/functional/test_make_build.py \

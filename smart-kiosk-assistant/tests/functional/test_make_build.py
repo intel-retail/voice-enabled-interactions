@@ -64,9 +64,9 @@ EXTERNALLY_SOURCED_IMAGES = [
 ALL_EXPECTED_SERVICES = LOCAL_BUILT_IMAGES + EAL_PULLED_IMAGES + EXTERNALLY_SOURCED_IMAGES
 
 REGISTRY_PREFIX = "intel"
-# Release tag matches Makefile default; CI sets RELEASE_TAG env var
+# Release tag matches the Makefile / .env.example default; override via env.
 import os as _os
-RELEASE_TAG = _os.environ.get("RELEASE_TAG", "2026.1.0")
+RELEASE_TAG = _os.environ.get("RELEASE_TAG", "latest")
 
 
 # ---------------------------------------------------------------------------
